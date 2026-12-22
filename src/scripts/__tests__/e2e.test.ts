@@ -184,6 +184,10 @@ if (command === "next") {
   // Verification signs in and then leaves the app open.
   fs.mkdirSync(require("node:path").dirname(process.env.SANBI_E2E_AUTH_FILE), { recursive: true });
   fs.writeFileSync(process.env.SANBI_E2E_AUTH_FILE, "{}");
+  if (process.env.SANBI_TEST_HANG_BROWSER) {
+    console.log("Browser process " + process.pid);
+    setInterval(() => {}, 1000);
+  }
 } else if (command === "playwright") {
   console.log("Playwright started");
   setInterval(() => {}, 1000);
@@ -354,6 +358,29 @@ describe("verify", () => {
 
     const retried = await run("verify", {}, ["stop"]).finished;
     expect(retried).toMatchObject({ code: 0 });
+    await expectCleanedUp(execution);
+  }, 20_000);
+
+  it("stops the browser that a killed command left behind", async () => {
+    const execution = await startVerification();
+    const signIn = run("verify", { SANBI_TEST_HANG_BROWSER: "1" }, ["sign-in"]);
+    const browserPid = await new Promise<number>((resolve, reject) => {
+      signIn.child.stdout.on("data", (chunk: string) => {
+        const pid = /Browser process (\d+)/.exec(chunk)?.[1];
+        if (pid) {
+          resolve(Number(pid));
+        }
+      });
+      signIn.finished.catch(reject);
+    });
+    signIn.child.kill("SIGKILL");
+    await once(signIn.child, "exit");
+    expect(() => process.kill(browserPid, 0)).not.toThrow();
+
+    const stopped = await run("verify", {}, ["stop"]).finished;
+
+    expect(stopped).toMatchObject({ code: 0 });
+    expect(() => process.kill(browserPid, 0)).toThrow("ESRCH");
     await expectCleanedUp(execution);
   }, 20_000);
 

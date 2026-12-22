@@ -91,8 +91,15 @@ const start = (args: string[], env: NodeJS.ProcessEnv, capture = false) => {
   return { child, exit };
 };
 
-const run = async (args: string[], env: NodeJS.ProcessEnv) => {
+const run = async (
+  args: string[],
+  env: NodeJS.ProcessEnv,
+  onSpawn?: (pid: number) => void,
+) => {
   const { child, exit } = start(args, env);
+  if (child.pid) {
+    onSpawn?.(child.pid);
+  }
   const code = await Promise.race([exit, interrupted]);
   // A signal may have stopped the parent before all its descendants exited.
   if (!interruption.signal.aborted) {

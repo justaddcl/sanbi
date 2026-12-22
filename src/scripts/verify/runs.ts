@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, rmSync } from "node:fs";
+import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { link, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -132,14 +132,28 @@ const tryBrowserLock = async (runDirectory: string) => {
   }
 };
 
-const readBrowserLock = async (runDirectory: string) => {
+const readProcessFile = async (file: string) => {
   try {
     return processIdentitySchema.parse(
-      JSON.parse(await readFile(getBrowserLockFile(runDirectory), "utf8")),
+      JSON.parse(await readFile(file, "utf8")),
     );
   } catch {
     return undefined;
   }
+};
+
+const readBrowserLock = (runDirectory: string) =>
+  readProcessFile(getBrowserLockFile(runDirectory));
+
+const getBrowserProcessFile = (runDirectory: string) =>
+  path.join(runDirectory, "browser-process.json");
+
+/** Remembers the Playwright process, which outlives a force-killed command. */
+export const recordBrowserProcess = (runDirectory: string, pid: number) => {
+  writeFileSync(
+    getBrowserProcessFile(runDirectory),
+    JSON.stringify(getProcessIdentity(pid) ?? null),
+  );
 };
 
 /**
@@ -156,6 +170,7 @@ export const holdBrowserLock = async (runDirectory: string) => {
     );
   }
   process.once("exit", () => {
+    rmSync(getBrowserProcessFile(runDirectory), { force: true });
     rmSync(getBrowserLockFile(runDirectory), { force: true });
   });
 };
@@ -170,6 +185,12 @@ export const closeBrowserAccess = async (runDirectory: string) => {
   while (!(await tryBrowserLock(runDirectory))) {
     const holder = await readBrowserLock(runDirectory);
     if (!isSameProcessRunning(holder)) {
+      const browser = await readProcessFile(
+        getBrowserProcessFile(runDirectory),
+      );
+      if (browser && isSameProcessRunning(browser)) {
+        process.kill(-browser.pid, "SIGKILL");
+      }
       await rm(getBrowserLockFile(runDirectory), { force: true });
       continue;
     }

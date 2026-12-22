@@ -22,6 +22,7 @@ import {
   isSameProcessRunning,
   needsCleanup,
   readVerifyRun,
+  recordBrowserProcess,
   recordVerifyRun,
   VERIFY_RUN_KIND,
   type VerifyRun,
@@ -45,7 +46,11 @@ const USAGE = `Usage: pnpm verify:sanbi <command>
 
 Viewport is --desktop or --mobile. Both are used by default.`;
 
-type RunCommand = (args: string[], env: NodeJS.ProcessEnv) => Promise<number>;
+type RunCommand = (
+  args: string[],
+  env: NodeJS.ProcessEnv,
+  onSpawn?: (pid: number) => void,
+) => Promise<number>;
 
 type VerifyDependencies = {
   /** The checked loopback URL from .env.e2e. */
@@ -441,6 +446,7 @@ const check = async (args: string[], dependencies: VerifyDependencies) => {
       `/${feature.slug}.journey.ts`,
     ],
     { ...env, SANBI_VERIFY_EVIDENCE_DIR: directory },
+    (pid) => recordBrowserProcess(run.directory, pid),
   );
   const dirty = !!execFileSync("git", ["status", "--porcelain"], {
     encoding: "utf8",
@@ -491,7 +497,9 @@ export const runVerifyCommand = async (
       const { run, env } = await requireLiveRun(dependencies);
       await holdBrowserLock(run.directory);
       // Without --no-deps this would also reseed the database.
-      return dependencies.run([...signInArgs, "--no-deps"], env);
+      return dependencies.run([...signInArgs, "--no-deps"], env, (pid) =>
+        recordBrowserProcess(run.directory, pid),
+      );
     }
     case "stop":
       return stop(args, dependencies);
