@@ -215,11 +215,13 @@ test.describe("member", () => {
       await expectNothingOfOther(page);
       await proof.capture("sent home");
       await proof.expectRefusal("song.get", async () => {
+        const refused = page.waitForResponse(
+          (response) =>
+            response.url().includes("/song.get?") && response.status() === 403,
+        );
         await page.goto(paths.song(other.songs.first.id));
+        await refused;
         // The page stays empty once it stops loading.
-        await expect(
-          page.getByRole("heading", { name: "Song details" }),
-        ).toBeVisible();
         await expect(
           page.getByRole("heading", { name: "Song details" }),
         ).toHaveCount(0);
