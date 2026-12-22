@@ -118,6 +118,54 @@ describe("useCreateSetSection", () => {
     );
   });
 
+  it("blocks a second write until both set queries finish refreshing", async () => {
+    const organizationId = createUuid();
+    const params = {
+      organizationId,
+      setId: createUuid(),
+      sectionType: createSetSectionTypeFixture({ organizationId }),
+      existingSetSections: [],
+    };
+
+    let finishRefetch!: () => void;
+    mockRefetchSetSections.mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        finishRefetch = resolve;
+      }),
+    );
+    let finishInvalidation!: () => void;
+    mockInvalidateSet.mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        finishInvalidation = resolve;
+      }),
+    );
+
+    const { result } = renderHook(() => useCreateSetSection());
+    let creation!: ReturnType<typeof result.current.createSetSection>;
+    await act(async () => {
+      creation = result.current.createSetSection(params);
+    });
+
+    expect(mockRefetchSetSections).toHaveBeenCalledTimes(1);
+    expect(mockInvalidateSet).toHaveBeenCalledTimes(1);
+    expect(result.current.isPending).toBe(true);
+
+    await act(async () => {
+      finishInvalidation();
+      await result.current.createSetSection(params);
+    });
+
+    expect(mockCreateSetSectionMutateAsync).toHaveBeenCalledTimes(1);
+    expect(result.current.isPending).toBe(true);
+
+    await act(async () => {
+      finishRefetch();
+      await creation;
+    });
+
+    expect(result.current.isPending).toBe(false);
+  });
+
   it("shows shared duplicate-section feedback before creating", async () => {
     const organizationId = createUuid();
     const setId = createUuid();

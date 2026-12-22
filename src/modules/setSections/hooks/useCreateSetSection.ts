@@ -1,4 +1,4 @@
-import { useCallback } from "react";
+import { useCallback, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { type RouterOutputs, trpc } from "@lib/trpc";
@@ -24,7 +24,7 @@ type CreateSetSectionParams = {
 
 type CreateSetSectionResult =
   | { status: "created"; setSection: CreatedSetSection }
-  | { status: "duplicate" | "invalid" | "error" };
+  | { status: "duplicate" | "invalid" | "error" | "pending" };
 
 const getErrorMessage = (error: unknown) =>
   error instanceof Error ? error.message : "Unknown error";
@@ -40,6 +40,8 @@ export const createSetSectionMessages = {
 export const useCreateSetSection = () => {
   const createSetSectionMutation = trpc.setSection.create.useMutation();
   const apiUtils = trpc.useUtils();
+  const creationInProgress = useRef(false);
+  const [isPending, setIsPending] = useState(false);
 
   const createSetSection = useCallback(
     async ({
@@ -48,6 +50,10 @@ export const useCreateSetSection = () => {
       sectionType,
       existingSetSections,
     }: CreateSetSectionParams): Promise<CreateSetSectionResult> => {
+      if (creationInProgress.current) {
+        return { status: "pending" };
+      }
+
       const toastId = toast.loading(createSetSectionMessages.loading);
 
       if (!sectionType?.id) {
@@ -64,33 +70,37 @@ export const useCreateSetSection = () => {
         return { status: "duplicate" };
       }
 
-      let newSetSection: CreatedSetSection;
+      creationInProgress.current = true;
+      setIsPending(true);
 
       try {
-        const [createdSetSection] = await createSetSectionMutation.mutateAsync({
-          setId,
-          organizationId,
-          sectionTypeId: sectionType.id,
-          position: existingSetSections.length,
-        });
+        let newSetSection: CreatedSetSection;
 
-        if (!createdSetSection) {
-          throw new Error("No section was created");
+        try {
+          const [createdSetSection] =
+            await createSetSectionMutation.mutateAsync({
+              setId,
+              organizationId,
+              sectionTypeId: sectionType.id,
+              position: existingSetSections.length,
+            });
+
+          if (!createdSetSection) {
+            throw new Error("No section was created");
+          }
+
+          newSetSection = createdSetSection;
+        } catch (error) {
+          toast.error(
+            `${createSetSectionMessages.errorPrefix}: ${getErrorMessage(error)}`,
+            { id: toastId },
+          );
+          return { status: "error" };
         }
 
-        newSetSection = createdSetSection;
-      } catch (error) {
-        toast.error(
-          `${createSetSectionMessages.errorPrefix}: ${getErrorMessage(error)}`,
-          { id: toastId },
-        );
-        return { status: "error" };
-      }
+        toast.success(createSetSectionMessages.success, { id: toastId });
 
-      toast.success(createSetSectionMessages.success, { id: toastId });
-
-      try {
-        await Promise.all([
+        const refreshResults = await Promise.allSettled([
           apiUtils.setSection.getSectionsForSet.refetch({
             organizationId,
             setId,
@@ -100,17 +110,23 @@ export const useCreateSetSection = () => {
             setId,
           }),
         ]);
-      } catch (error) {
-        console.error("Failed to refresh set section data", error);
-      }
+        for (const result of refreshResults) {
+          if (result.status === "rejected") {
+            console.error("Failed to refresh set section data", result.reason);
+          }
+        }
 
-      return { status: "created", setSection: newSetSection };
+        return { status: "created", setSection: newSetSection };
+      } finally {
+        creationInProgress.current = false;
+        setIsPending(false);
+      }
     },
     [apiUtils, createSetSectionMutation],
   );
 
   return {
     createSetSection,
-    isPending: createSetSectionMutation.isPending,
+    isPending,
   };
 };
