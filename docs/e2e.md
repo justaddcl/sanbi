@@ -45,7 +45,9 @@ The runner creates a fresh database on your local Postgres instance, pushes the 
 
 Use separate worktrees for parallel runs. Each run gets its own port, database, report and browser state. Next still uses its development build directory within each worktree. Stop any other Next dev server in that checkout before running the suite there.
 
-Each managed run retains its report, Next log and `run.json` under `.e2e-runs/<id>/`. The JSON records the commit, whether the checkout had uncommitted changes, the exit code and database cleanup. Treat local reports, logs and browser state as private. If a run is force-killed and cannot clean up, use the database name in its run metadata and check that the run has stopped before dropping it.
+Each managed run retains its report, Next log and `run.json` under `.e2e-runs/<id>/`. The JSON records the commit, whether the checkout had uncommitted changes, the exit code and database cleanup. Treat local reports, logs and browser state as private.
+
+If the runner reports a failed database drop, or it was force-killed before cleanup, wait for Postgres to be available and confirm the run has stopped. Drop only the disposable database named in that run's `run.json`. A passing Playwright report can still accompany a failed cleanup, so check the runner's exit code.
 
 ## Reuse an app for debugging
 
@@ -54,7 +56,7 @@ For this path, create the disposable database named in `.env.e2e` and use the sa
 ```sh
 pnpm db:e2e:push
 pnpm dev:e2e
-# In a second terminal
+# In a second terminal, replace 3100 with E2E_PORT if set in .env.e2e
 PLAYWRIGHT_BASE_URL=http://localhost:3100 pnpm test:e2e:reuse
 ```
 
