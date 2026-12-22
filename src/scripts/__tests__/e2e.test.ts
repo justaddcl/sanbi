@@ -161,6 +161,10 @@ const command = process.argv[3];
 fs.appendFileSync("commands.log", command + "\\n");
 if (command === "next") {
   const server = http.createServer((request, response) => {
+    if (request.url === "/stop") {
+      response.end(() => process.exit(0));
+      return;
+    }
     response.writeHead(200, { "x-sanbi-e2e-instance": process.env.SANBI_E2E_INSTANCE });
     response.end();
   });
@@ -205,14 +209,21 @@ it("rejects an occupied port before creating a database or launching the app", a
   await expect(readdir(directory)).resolves.not.toContain("commands.log");
 });
 
-it("drops the database and stops the app when interrupted during Playwright", async () => {
-  const { child, finished, playwrightStarted } = run("run");
-  const appURL = await Promise.race([
+const waitForPlaywright = ({
+  finished,
+  playwrightStarted,
+}: ReturnType<typeof run>) =>
+  Promise.race([
     playwrightStarted,
     finished.then(({ output }) => {
       throw new Error(`Runner exited before Playwright started:\n${output}`);
     }),
   ]);
+
+it("drops the database and stops the app when interrupted during Playwright", async () => {
+  const execution = run("run");
+  const { child, finished } = execution;
+  const appURL = await waitForPlaywright(execution);
   try {
     await expect(requestApp(appURL)).resolves.toBe(200);
   } finally {
@@ -241,3 +252,18 @@ it("drops the database and stops the app when interrupted during Playwright", as
     code: "ECONNREFUSED",
   });
 }, 15_000);
+
+it("fails the run if its app stops before Playwright finishes", async () => {
+  const execution = run("run");
+  const appURL = await waitForPlaywright(execution);
+  await requestApp(new URL("/stop", appURL));
+
+  const { code, output } = await execution.finished;
+  expect(code).toBe(1);
+  expect(output).toContain("The E2E app exited before Playwright finished");
+  const databaseOperations = await readFile(
+    path.join(directory, "database.log"),
+    "utf8",
+  );
+  expect(databaseOperations).toContain("DROP DATABASE");
+});

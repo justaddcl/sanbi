@@ -282,7 +282,7 @@ const startApp = async (
     );
   };
 
-  return await Promise.race([
+  const urlReady = await Promise.race([
     startup(),
     exit.then(() => {
       throw new Error(
@@ -292,6 +292,7 @@ const startApp = async (
       );
     }),
   ]).finally(() => waiting.abort());
+  return { url: urlReady, appExited: exit };
 };
 
 const managedRun = async (database: URL, baseEnv: NodeJS.ProcessEnv) => {
@@ -358,15 +359,22 @@ const managedRun = async (database: URL, baseEnv: NodeJS.ProcessEnv) => {
       );
     }
 
-    const url = await startApp(port, env, output);
+    const { url, appExited } = await startApp(port, env, output);
     appPort = Number(url.port);
     console.log(`E2E app listening on ${url.origin}`);
-    exitCode = await run(["playwright", "test", ...args], {
-      ...env,
-      E2E_PORT: url.port,
-      PLAYWRIGHT_BASE_URL: url.origin,
-      PLAYWRIGHT_SKIP_WEB_SERVER: "1",
-    });
+    exitCode = await Promise.race([
+      run(["playwright", "test", ...args], {
+        ...env,
+        E2E_PORT: url.port,
+        PLAYWRIGHT_BASE_URL: url.origin,
+        PLAYWRIGHT_SKIP_WEB_SERVER: "1",
+      }),
+      appExited.then(() => {
+        throw new Error(
+          "The E2E app exited before Playwright finished. See next.log.",
+        );
+      }),
+    ]);
   } finally {
     await stopChildren();
     try {
