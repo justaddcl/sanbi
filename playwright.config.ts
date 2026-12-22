@@ -1,10 +1,13 @@
 import { defineConfig, devices } from "@playwright/test";
+import path from "node:path";
 
 const e2ePort = Number(process.env.E2E_PORT ?? 3100);
 const baseURL =
   process.env.PLAYWRIGHT_BASE_URL ?? `http://localhost:${e2ePort}`;
 const webServerURL = new URL("/api/e2e/health", baseURL).toString();
-const chromiumAuthFile = "playwright/.clerk/chromium-user.json";
+const output = process.env.SANBI_E2E_OUTPUT_DIR;
+const chromiumAuthFile =
+  process.env.SANBI_E2E_AUTH_FILE ?? "playwright/.clerk/chromium-user.json";
 const shouldStartWebServer = process.env.PLAYWRIGHT_SKIP_WEB_SERVER !== "1";
 
 // Project names are report labels. These matchers map spec file suffixes
@@ -22,13 +25,24 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
   workers: process.env.CI ? 1 : undefined,
-  reporter: process.env.CI
-    ? [
-        ["html"],
-        ["list"],
-        ["junit", { outputFile: "test-results/junit/playwright.xml" }],
-      ]
-    : [["list"], ["html", { open: "never" }]],
+  outputDir: output ? path.join(output, "artifacts") : undefined,
+  reporter:
+    process.env.CI && !output
+      ? [
+          ["html"],
+          ["list"],
+          ["junit", { outputFile: "test-results/junit/playwright.xml" }],
+        ]
+      : [
+          ["list"],
+          [
+            "html",
+            {
+              open: "never",
+              outputFolder: output ? path.join(output, "report") : undefined,
+            },
+          ],
+        ],
   use: {
     baseURL,
     trace: "retain-on-failure",
@@ -39,7 +53,7 @@ export default defineConfig({
     ? {
         command: `SANBI_E2E=1 pnpm exec next dev --port ${e2ePort}`,
         url: webServerURL,
-        reuseExistingServer: !process.env.CI,
+        reuseExistingServer: false,
         timeout: 120_000,
       }
     : undefined,
