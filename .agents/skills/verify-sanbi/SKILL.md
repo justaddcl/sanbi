@@ -81,10 +81,14 @@ Standards for a proof:
 ### Share it on the pull request
 
 ```sh
-pnpm verify:sanbi share <pr number> <feature>
+pnpm verify:sanbi share <pr number> <feature> [another feature]
 ```
 
-This adds a comment with the result, the recordings and the screenshots. It uses the newest report for the pull request's latest commit, so commit, push, restart the app and run `check` first. The app does not need to be running when you share. It needs `gh` 2.99 or later, signed in with write access.
+This keeps one evidence comment on the pull request, with each feature's result, recordings and screenshots, and a history of earlier results. Sharing again replaces the features you name and keeps the others, which are marked if they are from an earlier commit. Name them all in one command, starting with the one the pull request changes, because only the first is shown open. Two commands at the same time would overwrite each other.
+
+Share when the pull request is ready for review, and again after later changes that affect the feature. Put the printed link in the `Evidence` line of the description. It stays the same.
+
+The command uses the newest report for the pull request's latest commit, so commit, push, restart the app and run `check` first. The app does not need to be running when you share. It needs `gh` 2.99 or later, signed in with write access.
 
 The repository is public, so anyone can see what you share. Look at the screenshots first. Only the files listed in the report are uploaded. The command stops if the test account's email or ID appeared at any point in a recording, or if private text was removed from a page's snapshot.
 

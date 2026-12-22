@@ -78,7 +78,7 @@ alwaysApply: true
     - For each new or changed check, break the code it covers, confirm that the report says `FAILED`, then restore the code.
     - Also run the checks for other mapped features that the change could affect. A refactor that should not change behavior needs only these existing checks.
     - The change is proved only when the final commit is `VERIFIED` at both sizes. Put the commit, the results, the deliberate break, and anything failed or not verified in the PR's Verification section.
-    - Then post the evidence on the PR with `pnpm verify:sanbi share <pr> <feature>`, for each feature you checked, so that reviewers can see the change without running it.
+    - When the PR is ready for review, post the evidence with `pnpm verify:sanbi share <pr> <feature> [another feature]`, so that reviewers can see the change without running it. Name every feature you checked, with the one you changed first. This keeps one evidence comment up to date, so never post evidence in a separate comment.
     - Never remove a check, loosen it, or add a known console error to get a clean report. If something cannot be proved, say so and do not call the PR ready.
     - Skip this for changes that cannot affect the running app, such as docs, tests, and CI config.
 
@@ -89,6 +89,7 @@ alwaysApply: true
       **Risk:** Low, Medium or High · **Blast radius:** Low, Medium or High, <who or what is affected>
       **Check before merging:** <what only a person can confirm, or None>
       **Undo:** <how to reverse it, and whether data is affected>
+      **Evidence:** <link to the evidence comment, or why there is none>
       ```
 
     - Risk is how likely the change is to go wrong. Low is small or well proved, and easy to undo. Medium is new logic, or something not fully proved. High is complex, largely unproved, or hard to undo.

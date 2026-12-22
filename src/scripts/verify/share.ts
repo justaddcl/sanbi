@@ -4,6 +4,12 @@ import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 
+import {
+  type EvidenceSection,
+  isEvidenceComment,
+  renderEvidenceComment,
+  updateEvidenceComment,
+} from "./evidenceComment";
 import { REDACTED, viewportNames } from "./report";
 import { RUNS_DIRECTORY } from "./runs";
 
@@ -47,8 +53,8 @@ export type EvidenceReport = z.infer<typeof evidenceReportSchema>;
 
 const isScreenshot = (file: string) => file.endsWith(".png");
 
-/** Writes the PR comment, and lists the only files that may be uploaded. */
-export const buildEvidenceComment = (report: EvidenceReport) => {
+/** Writes one feature's evidence, and lists the only files to upload with it. */
+const buildEvidence = (report: EvidenceReport) => {
   const { outcomes, recordings } = report;
   const files = [
     ...recordings.map(({ file }) => file),
@@ -61,9 +67,10 @@ export const buildEvidenceComment = (report: EvidenceReport) => {
     lines.length > 0
       ? [`**${heading}**`, "", ...lines.map((line) => `- ${line}`), ""]
       : [];
-  // Error text comes from the app, so keep it from being read as Markdown.
+  // Error text comes from the app, so keep it from being read as Markdown or
+  // as one of the hidden markers in the comment.
   const quote = (text: string) =>
-    `\`${text.replaceAll("`", "'").replace(/\s+/g, " ")}\``;
+    `\`${text.replaceAll("`", "'").replaceAll("<!--", "<! --").replace(/\s+/g, " ")}\``;
   const describe = (status: EvidenceReport["outcomes"][number]["status"]) =>
     outcomes
       .filter((outcome) => outcome.status === status)
@@ -104,10 +111,6 @@ export const buildEvidenceComment = (report: EvidenceReport) => {
   });
 
   const body = [
-    `### ${report.title}: ${report.result}`,
-    "",
-    `${verified.length} of ${outcomes.length} checks verified in the real app on ${report.commit}, at ${report.checkedAt}.`,
-    "",
     ...list("Failed", [...describe("failed"), ...report.problems.map(quote)]),
     ...list("Not verified", describe("not verified")),
     ...list("Console and network errors", report.runtimeErrors.map(quote)),
@@ -140,7 +143,11 @@ export const buildEvidenceComment = (report: EvidenceReport) => {
       : []),
   ].join("\n");
 
-  return { body, files };
+  return {
+    body,
+    files,
+    summary: `${report.result}, ${verified.length} of ${outcomes.length} checks`,
+  };
 };
 
 /** Returns nothing for a report that an interrupted check left unfinished. */
@@ -188,13 +195,12 @@ const findPrivateScreen = async (
   return undefined;
 };
 
-/** Posts a feature's evidence on a pull request. */
-export const shareEvidence = async (pullRequest: string, feature: string) => {
-  const commit = execFileSync(
-    "gh",
-    ["pr", "view", pullRequest, "--json", "headRefOid", "--jq", ".headRefOid"],
-    { encoding: "utf8" },
-  ).trim();
+/** Finds a feature's evidence, and refuses any that should not be public. */
+const prepareEvidence = async (
+  pullRequest: string,
+  feature: string,
+  commit: string,
+) => {
   const found = await findReport(feature, commit);
   if (!found) {
     throw new Error(
@@ -213,18 +219,141 @@ export const shareEvidence = async (pullRequest: string, feature: string) => {
       `${path.join(directory, privateScreen)} had private text removed, so its screenshot may show it. Nothing was uploaded.`,
     );
   }
-  const { body, files } = buildEvidenceComment(report);
-  await writeFile(path.join(directory, "comment.md"), body);
-  execFileSync(
-    "gh",
-    [
-      "pr",
-      "comment",
-      pullRequest,
-      "--body-file",
-      "comment.md",
-      ...files.flatMap((file) => ["--attach", file]),
-    ],
-    { cwd: directory, stdio: "inherit" },
+  return { feature, directory, report, ...buildEvidence(report) };
+};
+
+const pullRequestSchema = z.object({
+  headRefOid: z.string(),
+  comments: z.array(
+    z.object({
+      body: z.string(),
+      url: z.string(),
+      viewerDidAuthor: z.boolean(),
+    }),
+  ),
+});
+
+const gh = (args: string[], options: { cwd?: string; input?: string } = {}) =>
+  execFileSync("gh", args, {
+    ...options,
+    encoding: "utf8",
+    stdio: ["pipe", "pipe", "inherit"],
+  });
+
+const getCommentId = (text: string) => /#issuecomment-(\d+)/.exec(text)?.[1];
+
+const getCommentPath = (id: string) =>
+  `repos/{owner}/{repo}/issues/comments/${id}`;
+
+/**
+ * Puts features' evidence in the pull request's one evidence comment. The first
+ * feature is shown open.
+ */
+export const shareEvidence = async (
+  pullRequest: string,
+  features: string[],
+) => {
+  const { headRefOid: commit, comments } = pullRequestSchema.parse(
+    JSON.parse(
+      gh(["pr", "view", pullRequest, "--json", "headRefOid,comments"]),
+    ),
   );
+  // Check every feature before anything becomes public.
+  const evidence = await Promise.all(
+    features.map((feature) => prepareEvidence(pullRequest, feature, commit)),
+  );
+  // Anyone can comment on a public repository, so only trust our own.
+  const existing = comments.find(
+    ({ body, viewerDidAuthor }) => viewerDidAuthor && isEvidenceComment(body),
+  );
+  let evidenceId = existing && getCommentId(existing.url);
+  if (existing && !evidenceId) {
+    throw new Error(`Could not read the comment ID from ${existing.url}.`);
+  }
+
+  // gh can only upload files as part of a comment, so each feature is posted as
+  // one to get its links. The first becomes the evidence comment if there is
+  // none yet, and the others are deleted.
+  const temporaryIds: string[] = [];
+  const upload = async ({
+    feature,
+    directory,
+    report,
+    body,
+    files,
+    summary,
+  }: (typeof evidence)[number]): Promise<EvidenceSection> => {
+    await writeFile(path.join(directory, "comment.md"), body);
+    let output = "";
+    try {
+      output = gh(
+        [
+          "pr",
+          "comment",
+          pullRequest,
+          "--body-file",
+          "comment.md",
+          ...files.flatMap((file) => ["--attach", file]),
+        ],
+        { cwd: directory },
+      );
+    } catch (error) {
+      // gh still posts the comment when only some of the files upload.
+      output = (error as { stdout?: string }).stdout ?? "";
+      throw error;
+    } finally {
+      const id = getCommentId(output);
+      if (id) {
+        temporaryIds.push(id);
+      }
+    }
+    const id = getCommentId(output);
+    if (!id) {
+      throw new Error(`gh did not say where it posted ${feature}.`);
+    }
+    const { title, checkedAt } = report;
+    return {
+      feature,
+      title,
+      summary,
+      commit,
+      checkedAt,
+      body: gh(["api", getCommentPath(id), "--jq", ".body"]).trim(),
+    };
+  };
+
+  let url: string;
+  try {
+    const sections: EvidenceSection[] = [];
+    for (const item of evidence) {
+      sections.push(await upload(item));
+    }
+    const target = evidenceId ?? temporaryIds[0]!;
+    url = gh(
+      [
+        "api",
+        getCommentPath(target),
+        "--method",
+        "PATCH",
+        "--input",
+        "-",
+        "--jq",
+        ".html_url",
+      ],
+      {
+        input: JSON.stringify({
+          body: renderEvidenceComment(
+            updateEvidenceComment(existing?.body, sections),
+            commit,
+          ),
+        }),
+      },
+    ).trim();
+    evidenceId = target;
+  } finally {
+    for (const id of temporaryIds.filter((id) => id !== evidenceId)) {
+      gh(["api", getCommentPath(id), "--method", "DELETE"]);
+    }
+  }
+  console.log(`Evidence: ${url}`);
 };

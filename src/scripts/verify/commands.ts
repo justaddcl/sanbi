@@ -50,7 +50,7 @@ const USAGE = `Usage: pnpm verify:sanbi <command>
   doctor                        Check that the running app is worth driving
   look <path> [viewport]        Open a page signed in and save what it shows
   check <feature> [viewport]    Prove a mapped feature and write a report
-  share <pr> <feature>          Post the evidence on a pull request
+  share <pr> <feature...>       Update the evidence comment on a pull request
   sign-in                       Replace an expired sign-in
   stop [run id]                 Stop the app and drop its database
 
@@ -576,11 +576,17 @@ export const runVerifyCommand = async (
     case "check":
       return check(args, dependencies);
     case "share": {
-      const [pullRequest = "", feature = ""] = args;
-      if (!/^\d+$/.test(pullRequest) || !/^[a-z0-9-]+$/.test(feature)) {
-        throw new Error("Give a pull request number and a mapped feature.");
+      const [pullRequest = "", ...features] = args;
+      if (
+        !/^\d+$/.test(pullRequest) ||
+        features.length === 0 ||
+        !features.every((feature) => /^[a-z0-9-]+$/.test(feature))
+      ) {
+        throw new Error(
+          "Give a pull request number and one or more mapped features.",
+        );
       }
-      await shareEvidence(pullRequest, feature);
+      await shareEvidence(pullRequest, [...new Set(features)]);
       return 0;
     }
     case "sign-in": {
