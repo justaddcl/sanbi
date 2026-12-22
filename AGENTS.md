@@ -2,6 +2,8 @@
 
 This file captures project conventions for coding agents and reviewers. It applies to the whole repository. Cursor-specific rules live in `.cursor/rules/sanbi-rules.mdc`; keep this file and that file aligned when changing agent guidance.
 
+See the [Sanbi V0 PRD](PRD_V0.md) for the product scope and acceptance criteria.
+
 ## Codebase Defaults
 
 - Use TypeScript with accurate types. Prefer existing local patterns, helpers, schemas, and component APIs over new abstractions.
