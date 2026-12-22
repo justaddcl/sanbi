@@ -571,6 +571,21 @@ if (args[1] === "view") {
       expect(comment).toContain(commit);
     });
 
+    it("ignores a report that was never finished", async () => {
+      const evidence = await saveEvidence();
+      const unfinished = path.join(
+        path.dirname(evidence),
+        `2026-01-02T00-00-00-000Z-${feature}`,
+      );
+      await mkdir(unfinished);
+      await writeFile(path.join(unfinished, "report.json"), '{"title":');
+
+      const { code, posted } = await share();
+
+      expect(code).toBe(0);
+      expect(posted).toContain(recording);
+    });
+
     it("says why a check failed", async () => {
       const failure = "Expected the song to be saved";
       const evidence = await saveEvidence({ failure });

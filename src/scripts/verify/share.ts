@@ -143,6 +143,15 @@ export const buildEvidenceComment = (report: EvidenceReport) => {
   return { body, files };
 };
 
+/** Returns nothing for a report that an interrupted check left unfinished. */
+const readReport = async (file: string) => {
+  try {
+    return evidenceReportSchema.parse(JSON.parse(await readFile(file, "utf8")));
+  } catch {
+    return undefined;
+  }
+};
+
 const findReport = async (feature: string, commit: string) => {
   const files = globSync(
     path.join(RUNS_DIRECTORY, "*", "evidence", `*Z-${feature}`, "report.json"),
@@ -150,9 +159,7 @@ const findReport = async (feature: string, commit: string) => {
   const reports = await Promise.all(
     files.map(async (file) => ({
       directory: path.dirname(file),
-      report: evidenceReportSchema.safeParse(
-        JSON.parse(await readFile(file, "utf8")),
-      ).data,
+      report: await readReport(file),
     })),
   );
   return reports

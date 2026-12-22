@@ -107,27 +107,32 @@ export const watchForPrivateText = async (context: BrowserContext) => {
     const { reportPrivateText } = window as unknown as {
       reportPrivateText: () => void;
     };
-    let queued = false;
+    let pageChanged = true;
     const look = () => {
-      queued = false;
       const fields = document.querySelectorAll<
         HTMLInputElement | HTMLTextAreaElement
       >("input, textarea");
       const text = [
-        document.body?.innerText,
-        ...[...fields].map(({ value }) => value),
+        // Slow to read on a large page, so only read it after a change.
+        pageChanged ? document.body?.innerText : "",
+        // A field can change without an event or a change to the page.
+        ...[...fields].flatMap(({ value, placeholder }) => [
+          value,
+          placeholder,
+        ]),
       ]
         .join("\n")
         .toLowerCase();
+      pageChanged = false;
       if (values.some((value) => text.includes(value))) {
         reportPrivateText();
       }
+      // Every frame, because a recording can show anything that was drawn.
+      requestAnimationFrame(look);
     };
+    requestAnimationFrame(look);
     new MutationObserver(() => {
-      if (!queued) {
-        queued = true;
-        requestAnimationFrame(look);
-      }
+      pageChanged = true;
     }).observe(document, {
       attributes: true,
       characterData: true,
