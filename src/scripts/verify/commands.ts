@@ -88,6 +88,9 @@ const signInArgs = ["playwright", "test", "--project=setup-auth-chromium"];
 const getCommit = () =>
   execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
 
+const hasUncommittedChanges = () =>
+  !!execFileSync("git", ["status", "--porcelain"], { encoding: "utf8" }).trim();
+
 const getRunEnv = (
   run: VerifyRun,
   { database, env, appEnv }: VerifyDependencies,
@@ -496,6 +499,8 @@ const check = async (args: string[], dependencies: VerifyDependencies) => {
   await holdBrowserLock(run.directory);
   const directory = await createEvidenceDirectory(run, feature.slug);
   const results = path.join(directory, "results");
+  const commit = getCommit();
+  const startedDirty = hasUncommittedChanges();
   const exitCode = await dependencies.run(
     [
       "playwright",
@@ -507,10 +512,10 @@ const check = async (args: string[], dependencies: VerifyDependencies) => {
     { ...env, SANBI_VERIFY_EVIDENCE_DIR: directory },
     (pid) => recordBrowserProcess(run.directory, pid),
   );
-  const dirty = !!execFileSync("git", ["status", "--porcelain"], {
-    encoding: "utf8",
-  }).trim();
-  const commit = getCommit();
+  // The app reloads as files change, so the code must match the commit from
+  // start to finish for the evidence to prove it.
+  const dirty =
+    startedDirty || hasUncommittedChanges() || getCommit() !== commit;
   const checkedAt = new Date().toISOString();
   const journeys = await readJourneyResults(results);
   const recordings = await saveRecordings(run, directory, journeys);
@@ -521,7 +526,7 @@ const check = async (args: string[], dependencies: VerifyDependencies) => {
     runnerPassed: exitCode === 0,
     context: {
       Checked: checkedAt,
-      Commit: `${commit}${dirty ? " with uncommitted changes" : ""}`,
+      Commit: `${commit}${dirty ? " with uncommitted or changing code" : ""}`,
       App: `${url.origin}, run ${run.id}`,
       Viewports: selected
         .map(

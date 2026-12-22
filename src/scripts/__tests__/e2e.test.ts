@@ -436,6 +436,50 @@ describe("verify", () => {
     },
   );
 
+  it("does not credit a commit when changes were undone during a check", async () => {
+    const execution = await startVerification();
+    const features = path.join(
+      directory,
+      ".agents/skills/verify-sanbi/features",
+    );
+    await mkdir(features, { recursive: true });
+    await writeFile(
+      path.join(features, "example.md"),
+      "# Example\n\n## Sub-features\n\n- `first` works.\n\n## Gotchas\n",
+    );
+    const change = path.join(directory, "uncommitted-change");
+    await writeFile(change, "");
+    // Reports the change once, as if it was undone while the check ran.
+    await writeFile(
+      path.join(directory, "bin", "git"),
+      `#!/usr/bin/env node
+const fs = require("node:fs");
+const change = ${JSON.stringify(change)};
+if (process.argv[2] === "rev-parse") {
+  console.log("a".repeat(40));
+} else if (fs.existsSync(change)) {
+  fs.rmSync(change);
+  console.log(" M src/example.ts");
+}
+`,
+      { mode: 0o700 },
+    );
+
+    await run("verify", {}, ["check", "example"]).finished;
+
+    const evidence = path.join(execution.runDirectory, "evidence");
+    const checked = (await readdir(evidence)).find((name) =>
+      name.endsWith("-example"),
+    );
+    const report = JSON.parse(
+      await readFile(path.join(evidence, checked!, "report.json"), "utf8"),
+    ) as { dirty: boolean };
+    expect(report.dirty).toBe(true);
+
+    await run("verify", {}, ["stop"]).finished;
+    await execution.finished;
+  }, 20_000);
+
   describe("share", () => {
     const commit = "a".repeat(40);
     const feature = "create-song";
@@ -447,6 +491,7 @@ describe("verify", () => {
       structure = "- heading",
       showedPrivateText = false,
       recordingFile = recording,
+      failure = undefined as string | undefined,
     } = {}) => {
       const evidence = path.join(
         directory,
@@ -470,7 +515,8 @@ describe("verify", () => {
               id: feature,
               description: "saves the song.",
               viewport: "desktop",
-              status: "verified",
+              status: failure ? "failed" : "verified",
+              detail: failure,
               evidence: [`${screen}.png`, `${screen}.aria.txt`],
             },
           ],
@@ -523,6 +569,17 @@ if (args[1] === "view") {
       expect(comment).toContain(`(${recording})`);
       expect(comment).toContain(`(${screen}.png)`);
       expect(comment).toContain(commit);
+    });
+
+    it("says why a check failed", async () => {
+      const failure = "Expected the song to be saved";
+      const evidence = await saveEvidence({ failure });
+
+      await expect(share()).resolves.toMatchObject({ code: 0 });
+
+      await expect(
+        readFile(path.join(evidence, "comment.md"), "utf8"),
+      ).resolves.toContain(failure);
     });
 
     it.each([

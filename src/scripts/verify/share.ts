@@ -17,7 +17,7 @@ const evidenceFileSchema = z
 const evidenceReportSchema = z.object({
   title: z.string(),
   commit: z.string(),
-  /** True when the app was checked with uncommitted changes. */
+  /** True unless the code matched the commit for the whole check. */
   dirty: z.boolean(),
   checkedAt: z.string(),
   result: z.enum(["VERIFIED", "FAILED", "INCOMPLETE"]),
@@ -27,6 +27,7 @@ const evidenceReportSchema = z.object({
       description: z.string(),
       viewport: viewportSchema,
       status: z.enum(["verified", "failed", "not verified"]),
+      detail: z.string().optional(),
       evidence: z.array(evidenceFileSchema),
     }),
   ),
@@ -60,16 +61,16 @@ export const buildEvidenceComment = (report: EvidenceReport) => {
     lines.length > 0
       ? [`**${heading}**`, "", ...lines.map((line) => `- ${line}`), ""]
       : [];
+  // Error text comes from the app, so keep it from being read as Markdown.
+  const quote = (text: string) =>
+    `\`${text.replaceAll("`", "'").replace(/\s+/g, " ")}\``;
   const describe = (status: EvidenceReport["outcomes"][number]["status"]) =>
     outcomes
       .filter((outcome) => outcome.status === status)
       .map(
-        ({ id, viewport, description }) =>
-          `\`${id}\` (${viewport}) ${description}`,
+        ({ id, viewport, description, detail }) =>
+          `\`${id}\` (${viewport}) ${description}${detail ? `\n  - ${quote(detail)}` : ""}`,
       );
-  // Error text comes from the app, so keep it from being read as Markdown.
-  const quote = (text: string) =>
-    `\`${text.replaceAll("`", "'").replace(/\s+/g, " ")}\``;
 
   /** Puts the same moment at each size side by side. */
   const table = (id: string, pick: (screens: string[]) => string[]) => {
@@ -190,7 +191,7 @@ export const shareEvidence = async (pullRequest: string, feature: string) => {
   const found = await findReport(feature, commit);
   if (!found) {
     throw new Error(
-      `No report for ${feature} on ${commit}, the latest commit of #${pullRequest}, without uncommitted changes. Commit, push, restart the app, then run check again.`,
+      `No report for ${feature} on ${commit}, the latest commit of #${pullRequest}, with the code unchanged throughout. Commit, push, restart the app, then run check again.`,
     );
   }
   const { directory, report } = found;
