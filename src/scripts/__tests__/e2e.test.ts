@@ -1,0 +1,222 @@
+/** @jest-environment node */
+
+import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
+import { createServer, type Server } from "node:http";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+const repository = process.cwd();
+const gitDirectory = execFileSync("git", ["rev-parse", "--absolute-git-dir"], {
+  encoding: "utf8",
+}).trim();
+const COMMAND_TIMEOUT_MS = 10_000;
+const SIGTERM_EXIT_CODE = 143;
+
+let directory: string;
+let server: Server | undefined;
+
+const run = (mode: "run" | "reuse", env: Partial<NodeJS.ProcessEnv> = {}) => {
+  const child = spawn(
+    process.execPath,
+    [
+      "--import",
+      "tsx",
+      "--import",
+      path.join(directory, "mock-postgres.mjs"),
+      path.join(repository, "src/scripts/e2e.ts"),
+      mode,
+    ],
+    {
+      cwd: repository,
+      env: {
+        ...process.env,
+        PATH: `${path.join(directory, "bin")}${path.delimiter}${process.env.PATH}`,
+        GIT_DIR: gitDirectory,
+        GIT_WORK_TREE: repository,
+        SANBI_TEST_DIRECTORY: directory,
+        NODE_OPTIONS: "",
+        // The preload redirects this invocation to the temporary env file.
+        E2E_PORT: undefined,
+        ...env,
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
+  let output = "";
+  let resolvePlaywrightStarted: () => void;
+  const playwrightStarted = new Promise<void>((resolve) => {
+    resolvePlaywrightStarted = resolve;
+  });
+  for (const stream of [child.stdout, child.stderr]) {
+    stream.setEncoding("utf8").on("data", (chunk: string) => {
+      output += chunk;
+      if (output.includes("Playwright started")) {
+        resolvePlaywrightStarted();
+      }
+    });
+  }
+  const finished = new Promise<{ code: number | null; output: string }>(
+    (resolve, reject) => {
+      const deadline = setTimeout(() => {
+        child.kill("SIGTERM");
+        reject(new Error(`E2E runner timed out:\n${output}`));
+      }, COMMAND_TIMEOUT_MS);
+      child.once("error", (error) => {
+        clearTimeout(deadline);
+        reject(error);
+      });
+      child.once("close", (code) => {
+        clearTimeout(deadline);
+        resolve({ code, output });
+      });
+    },
+  );
+  return { child, finished, playwrightStarted };
+};
+
+const listen = async () => {
+  server = createServer((_request, response) => {
+    response.writeHead(200, { "x-sanbi-e2e-instance": "different-database" });
+    response.end();
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  if (!address || typeof address === "string") {
+    throw new Error("Expected a TCP address for the test server.");
+  }
+  return address.port;
+};
+
+beforeEach(async () => {
+  directory = await mkdtemp(path.join(tmpdir(), "sanbi-e2e-test-"));
+  await mkdir(path.join(directory, "bin"));
+  await writeFile(
+    path.join(directory, ".env.e2e"),
+    [
+      "SANBI_E2E=1",
+      "DATABASE_URL=postgresql://localhost:5432/sanbi_e2e",
+      "POSTGRES_URL=postgresql://localhost:5432/sanbi_e2e",
+      "NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=pk_test_fixture",
+      "CLERK_SECRET_KEY=sk_test_fixture",
+    ].join("\n"),
+  );
+  await writeFile(
+    path.join(directory, "mock-postgres.mjs"),
+    `
+      import { registerHooks } from "node:module";
+      import { appendFileSync } from "node:fs";
+      import { join } from "node:path";
+      process.chdir(process.env.SANBI_TEST_DIRECTORY);
+      globalThis.recordDbOperation = (operation) =>
+        appendFileSync(join(process.cwd(), "database.log"), operation + "\\n");
+      const mock = 'data:text/javascript,' + encodeURIComponent(
+        'export default () => Object.assign(' +
+        '(strings, ...values) => Array.isArray(strings)' +
+        ' ? Promise.resolve(globalThis.recordDbOperation(strings.join(values[0])))' +
+        ' : strings, { end: async () => {} });'
+      );
+      registerHooks({
+        resolve(specifier, context, nextResolve) {
+          return specifier === "postgres"
+            ? { url: mock, shortCircuit: true }
+            : nextResolve(specifier, context);
+        }
+      });
+    `,
+  );
+  await writeFile(
+    path.join(directory, "bin", "pnpm"),
+    `#!/usr/bin/env node
+const http = require("node:http");
+const fs = require("node:fs");
+const command = process.argv[3];
+fs.appendFileSync("commands.log", command + "\\n");
+if (command === "next") {
+  const server = http.createServer((request, response) => {
+    response.writeHead(200, { "x-sanbi-e2e-instance": process.env.SANBI_E2E_INSTANCE });
+    response.end();
+  });
+  server.listen(0, "localhost", () => {
+    console.log("Local: http://localhost:" + server.address().port);
+  });
+} else if (command === "playwright") {
+  console.log("Playwright started");
+  setInterval(() => {}, 1000);
+}
+`,
+    { mode: 0o700 },
+  );
+});
+
+afterEach(async () => {
+  server?.close();
+  server = undefined;
+  await rm(directory, { recursive: true, force: true });
+});
+
+it("rejects an app connected to a different database before starting Playwright", async () => {
+  const port = await listen();
+  const { finished } = run("reuse", {
+    PLAYWRIGHT_BASE_URL: `http://127.0.0.1:${port}`,
+  });
+
+  const { code, output } = await finished;
+  expect(code).toBe(1);
+  expect(output).toContain("the same .env.e2e database");
+  await expect(readdir(directory)).resolves.not.toContain("commands.log");
+});
+
+it("rejects an occupied port before creating a database or launching the app", async () => {
+  const port = await listen();
+  const { finished } = run("run", { E2E_PORT: String(port) });
+
+  const { code, output } = await finished;
+  expect(code).toBe(1);
+  expect(output).toContain(`E2E port ${port} is occupied`);
+  await expect(readdir(directory)).resolves.not.toContain("database.log");
+  await expect(readdir(directory)).resolves.not.toContain("commands.log");
+});
+
+it("drops the database and stops the app when interrupted during Playwright", async () => {
+  const { child, finished, playwrightStarted } = run("run");
+  await Promise.race([
+    playwrightStarted,
+    finished.then(({ output }) => {
+      throw new Error(`Runner exited before Playwright started:\n${output}`);
+    }),
+  ]);
+  child.kill("SIGTERM");
+  const result = await finished;
+  if (result.code !== SIGTERM_EXIT_CODE) {
+    throw new Error(
+      `Expected exit code ${SIGTERM_EXIT_CODE}, got ${result.code}:\n${result.output}`,
+    );
+  }
+
+  const databaseOperations = (
+    await readFile(path.join(directory, "database.log"), "utf8")
+  )
+    .trim()
+    .split("\n");
+  const [create, drop] = databaseOperations;
+  const databaseName = /^CREATE DATABASE (sanbi_e2e_[a-f0-9]+)$/.exec(
+    create ?? "",
+  )?.[1];
+  expect(databaseName).toBeDefined();
+  expect(drop).toBe(`DROP DATABASE ${databaseName} WITH (FORCE)`);
+  const appURL = /E2E app listening on (http:\/\/localhost:\d+)/.exec(
+    result.output,
+  )?.[1];
+  expect(appURL).toBeDefined();
+  await expect(fetch(appURL!)).rejects.toThrow();
+}, 15_000);

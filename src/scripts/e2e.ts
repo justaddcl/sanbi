@@ -63,9 +63,6 @@ for (const [signal, code] of [
   process.on(signal, () => {
     signalExitCode ??= code;
     interruption.abort();
-    for (const child of children.keys()) {
-      stop(child, GRACEFUL_SHUTDOWN_SIGNAL);
-    }
   });
 }
 
