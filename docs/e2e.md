@@ -68,7 +68,9 @@ Reuse checks that the running app identifies the same database before Playwright
 
 ## Test Organization
 
-The seed creates a placeholder `Stoneway` organization for the current `/` route and a separate `E2E Stoneway` organization for authenticated app workflows. The authenticated organization includes one admin membership for the Clerk test user, one future set, two sections, two songs, one tag, and one resource. Stable IDs and display values live in `src/testUtils/e2e/fixtures.ts`.
+The seed creates a placeholder `Stoneway` organization for the current `/` route and a separate `E2E Stoneway` organization for authenticated app workflows. The authenticated organization includes one admin membership for the Clerk test user, one future set, two sections, two songs, one tag, and one resource. The seed also creates `E2E Riverside`, a second organization with its own sets and songs that the Clerk test user does not belong to, so that tests can prove organizations stay separate. Stable IDs and display values live in `src/testUtils/e2e/fixtures.ts`.
+
+`seedE2eDatabase({ role: "member" })` makes the Clerk test user a regular member instead of an admin. The [verify-sanbi journeys](../.agents/skills/verify-sanbi/features/README.md) use this to check permissions without a second Clerk account.
 
 Playwright project names describe the test runner group:
 

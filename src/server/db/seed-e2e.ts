@@ -1,4 +1,4 @@
-import { e2eData, e2eIds } from "@testUtils/e2e/fixtures";
+import { e2eData, e2eIds, e2eOtherOrganization } from "@testUtils/e2e/fixtures";
 import { sql } from "drizzle-orm";
 import { pathToFileURL } from "node:url";
 import { z } from "zod";
@@ -30,7 +30,14 @@ const e2eEnvSchema = z.object({
 
 const getE2eEnv = () => e2eEnvSchema.parse(process.env);
 
-export const seedE2eDatabase = async () => {
+type SeedE2eDatabaseOptions = {
+  /** What the signed-in test user may do in the E2E Stoneway organization. */
+  role?: NewOrganizationMembership["permissionType"];
+};
+
+export const seedE2eDatabase = async ({
+  role = "admin",
+}: SeedE2eDatabaseOptions = {}) => {
   const env = getE2eEnv();
 
   const { db } = await import("@server/db");
@@ -82,7 +89,7 @@ export const seedE2eDatabase = async () => {
   const membership: NewOrganizationMembership = {
     organizationId: e2eIds.organizationId,
     userId: env.E2E_CLERK_USER_ID,
-    permissionType: "admin",
+    permissionType: role,
   };
 
   const eventType: NewEventType = {
@@ -313,21 +320,130 @@ export const seedE2eDatabase = async () => {
     lastFetchedAt: new Date("2099-01-01T00:00:00.000Z"),
   };
 
-  await db.insert(users).values(user);
+  const other = e2eOtherOrganization;
+  const otherOrganizationId = other.id;
+
+  const otherSections: NewSetSection[] = [
+    {
+      ...other.sections.opening,
+      setId: other.set.id,
+      position: 0,
+      sectionTypeId: other.sectionTypes.opening.id,
+      organizationId: otherOrganizationId,
+    },
+    {
+      ...other.sections.closing,
+      setId: other.set.id,
+      position: 1,
+      sectionTypeId: other.sectionTypes.closing.id,
+      organizationId: otherOrganizationId,
+    },
+    {
+      ...other.sections.past,
+      setId: other.pastSet.id,
+      position: 0,
+      sectionTypeId: other.sectionTypes.opening.id,
+      organizationId: otherOrganizationId,
+    },
+  ];
+
+  // Two songs share the opening section, so that both can be reordered.
+  const otherSetSongs: NewSetSectionSong[] = [
+    {
+      ...other.setSectionSongs.first,
+      setSectionId: other.sections.opening.id,
+      songId: other.songs.first.id,
+      position: 0,
+      key: "d",
+      organizationId: otherOrganizationId,
+    },
+    {
+      ...other.setSectionSongs.second,
+      setSectionId: other.sections.opening.id,
+      songId: other.songs.second.id,
+      position: 1,
+      key: "e",
+      organizationId: otherOrganizationId,
+    },
+    {
+      ...other.setSectionSongs.past,
+      setSectionId: other.sections.past.id,
+      songId: other.songs.first.id,
+      position: 0,
+      key: "d",
+      organizationId: otherOrganizationId,
+    },
+  ];
+
+  await db.insert(users).values([user, other.admin]);
   await db.insert(userPreferences).values(userPreference);
   await db
     .insert(organizations)
-    .values([placeholderHomeOrganization, organization]);
-  await db.insert(organizationMemberships).values(membership);
-  await db.insert(eventTypes).values(eventType);
-  await db.insert(setSectionTypes).values(sectionTypes);
-  await db.insert(sets).values(set);
-  await db.insert(setSections).values(sections);
-  await db.insert(songs).values(seededSongs);
-  await db.insert(setSectionSongs).values(setSongs);
-  await db.insert(tags).values(tag);
-  await db.insert(songTags).values(seededSongTags);
-  await db.insert(resources).values(resource);
+    .values([
+      placeholderHomeOrganization,
+      organization,
+      { id: otherOrganizationId, name: other.name, slug: other.slug },
+    ]);
+  await db.insert(organizationMemberships).values([
+    membership,
+    {
+      organizationId: otherOrganizationId,
+      userId: other.admin.id,
+      permissionType: "admin",
+    },
+  ]);
+  await db
+    .insert(eventTypes)
+    .values([
+      eventType,
+      { ...other.eventType, organizationId: otherOrganizationId },
+    ]);
+  await db.insert(setSectionTypes).values([
+    ...sectionTypes,
+    ...Object.values(other.sectionTypes).map((sectionType) => ({
+      ...sectionType,
+      organizationId: otherOrganizationId,
+    })),
+  ]);
+  await db.insert(sets).values([
+    set,
+    ...[other.set, other.pastSet].map((otherSet) => ({
+      ...otherSet,
+      eventTypeId: other.eventType.id,
+      organizationId: otherOrganizationId,
+      isArchived: false,
+    })),
+  ]);
+  await db.insert(setSections).values([...sections, ...otherSections]);
+  await db.insert(songs).values([
+    ...seededSongs,
+    ...Object.values(other.songs).map((song) => ({
+      ...song,
+      preferredKey: "d" as const,
+      createdBy: other.admin.id,
+      organizationId: otherOrganizationId,
+      isArchived: false,
+    })),
+  ]);
+  await db.insert(setSectionSongs).values([...setSongs, ...otherSetSongs]);
+  await db
+    .insert(tags)
+    .values([tag, { ...other.tag, organizationId: otherOrganizationId }]);
+  await db
+    .insert(songTags)
+    .values([
+      ...seededSongTags,
+      { songId: other.songs.first.id, tagId: other.tag.id },
+    ]);
+  await db.insert(resources).values([
+    resource,
+    {
+      ...other.resource,
+      songId: other.songs.first.id,
+      organizationId: otherOrganizationId,
+      status: "ready",
+    },
+  ]);
 
   logger.info("E2E database seed completed.");
 };
