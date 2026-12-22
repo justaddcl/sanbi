@@ -233,6 +233,7 @@ const pullRequestSchema = z.object({
   ),
 });
 
+/** Runs gh and returns what it prints. Its errors go to the terminal. */
 const gh = (args: string[], options: { cwd?: string; input?: string } = {}) =>
   execFileSync("gh", args, {
     ...options,
@@ -240,8 +241,10 @@ const gh = (args: string[], options: { cwd?: string; input?: string } = {}) =>
     stdio: ["pipe", "pipe", "inherit"],
   });
 
+/** Reads the ID from the end of a comment's URL. */
 const getCommentId = (text: string) => /#issuecomment-(\d+)/.exec(text)?.[1];
 
+/** The comment's API path. gh fills in the owner and repository. */
 const getCommentPath = (id: string) =>
   `repos/{owner}/{repo}/issues/comments/${id}`;
 

@@ -20,6 +20,7 @@ export type EvidenceSection = z.infer<typeof sectionDetailsSchema> & {
 
 type EvidenceComment = { sections: EvidenceSection[]; history: string[] };
 
+/** Recognizes an evidence comment by its opening marker. */
 export const isEvidenceComment = (body: string) => body.startsWith(MARKER);
 
 /** Reads back what `renderEvidenceComment` wrote. */
@@ -41,6 +42,7 @@ export const parseEvidenceComment = (text: string): EvidenceComment => {
   };
 };
 
+/** Writes a result as one line of the history. */
 const describe = ({ title, summary, commit, checkedAt }: EvidenceSection) =>
   `${commit} ${title}: ${summary}, at ${checkedAt}`;
 
