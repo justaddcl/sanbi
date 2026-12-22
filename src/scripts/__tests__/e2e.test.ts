@@ -489,6 +489,7 @@ if (process.argv[2] === "rev-parse") {
     const otherFeature = "set-detail";
     const title = "Create a song";
     const recording = "recordings/desktop-1.webm";
+    const maxAttachments = 50;
     const getScreen = (slug: string) => `desktop/${slug}-1-result`;
 
     const saveEvidence = async ({
@@ -500,6 +501,7 @@ if (process.argv[2] === "rev-parse") {
       showedPrivateText = false,
       recordingFile = recording,
       failure = undefined as string | undefined,
+      steps = [] as string[],
     } = {}) => {
       const screen = getScreen(slug);
       const evidence = path.join(
@@ -526,7 +528,7 @@ if (process.argv[2] === "rev-parse") {
               viewport: "desktop",
               status: failure ? "failed" : "verified",
               detail: failure,
-              evidence: [`${screen}.png`, `${screen}.aria.txt`],
+              evidence: [...steps, `${screen}.png`, `${screen}.aria.txt`],
             },
           ],
           problems: [],
@@ -577,6 +579,7 @@ if (args[0] === "pr" && args[1] === "view") {
 } else if (args[0] === "pr" && args[1] === "comment") {
   const id = state.nextId++;
   const files = after("--attach");
+  if (files.length > ${maxAttachments}) throw new Error("Too many files");
   let body = fs.readFileSync(after("--body-file")[0], "utf8");
   for (const file of files) {
     body = body.replaceAll("(" + file + ")", "(https://uploads.test/" + id + "/" + file + ")");
@@ -626,6 +629,26 @@ fs.writeFileSync(statePath, JSON.stringify(state));
         `https://uploads.test/100/${recording}`,
       );
       expect(comments[0]?.body).toContain(commit);
+    });
+
+    it("uploads more files than one comment can take", async () => {
+      const steps = Array.from(
+        { length: maxAttachments * 2 },
+        (_, index) => `desktop/${feature}-step-${index}.png`,
+      );
+      await saveEvidence({ steps });
+
+      const { code, comments, uploaded } = await share();
+
+      const files = [recording, ...steps, `${getScreen(feature)}.png`];
+      expect(code).toBe(0);
+      expect(uploaded).toEqual(files);
+      expect(comments).toHaveLength(1);
+      for (const file of files) {
+        expect(comments[0]?.body).toMatch(
+          new RegExp(`\\(https://uploads\\.test/\\d+/${file}\\)`),
+        );
+      }
     });
 
     it("updates the same comment for a newer commit and keeps the history", async () => {
