@@ -105,9 +105,16 @@ export const CreateSongForm: React.FC<CreateSongFormProps> = ({ onSubmit }) => {
         logger.info("🤖 [createSongMutation/onSuccess] ~ data:", data);
         const [newSong] = data;
 
+        if (!newSong) {
+          toast.warning("Song was created, but no song details were returned", {
+            id: toastId,
+          });
+          return;
+        }
+
         toast.success("Song was created", { id: toastId });
         router.push(
-          `/${organizationMembership.organizationId}/songs/${newSong?.id}`,
+          `/${organizationMembership.organizationId}/songs/${newSong.id}`,
         );
       } catch (error) {
         logger.info("🤖 [createSongMutation/onError] ~ error:", error);

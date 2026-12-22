@@ -121,7 +121,13 @@ export const ReplaceSongDialog: React.FC<ReplaceSongDialogProps> = ({
             toast.dismiss();
             toast.success("Song replaced");
             handleCloseDialog();
-            void apiUtils.set.get.invalidate({ setId });
+            void apiUtils.set.get
+              .invalidate({ setId }, undefined, { throwOnError: true })
+              .catch(() => {
+                toast.warning(
+                  "Song replaced. Refresh the page to see the updated set.",
+                );
+              });
           },
 
           onError() {

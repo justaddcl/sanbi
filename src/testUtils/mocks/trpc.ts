@@ -2,7 +2,7 @@ import { createTagFixture } from "@testUtils/fixtures/tags";
 import { createUuid } from "@testUtils/generators/createUuid";
 
 import { type SearchSongResult } from "@modules/search/components/types";
-import { type Tag } from "@lib/types";
+import { type SetSection, type Tag } from "@lib/types";
 
 export type SongTagResult = {
   songId: string;
@@ -40,6 +40,13 @@ type CreateTagInput = {
   tag: string;
 };
 
+type CreateSetSectionInput = {
+  organizationId: string;
+  setId: string;
+  sectionTypeId: string;
+  position: number;
+};
+
 const createQueryResult = <Data>(data: Data): QueryResult<Data> => ({
   data,
   error: null,
@@ -59,6 +66,24 @@ let mockSongTagsQuery = createQueryResult<SongTagResult[]>([]);
 let mockSongSearchQuery = createSongSearchQueryResult();
 let mockCreatedTag: Tag | undefined;
 let mockCreateTagHookCallbacks: MutationCallbacks<Tag> | undefined;
+let mockCreatedSetSection: SetSection | undefined;
+
+const createSetSectionMutationResult = async (
+  input: unknown,
+): Promise<SetSection[]> => {
+  const createInput = input as Partial<CreateSetSectionInput>;
+  const createdSetSection =
+    mockCreatedSetSection ??
+    ({
+      id: createUuid(),
+      organizationId: createInput.organizationId ?? createUuid(),
+      setId: createInput.setId ?? createUuid(),
+      sectionTypeId: createInput.sectionTypeId ?? createUuid(),
+      position: createInput.position ?? 0,
+    } as SetSection);
+
+  return [createdSetSection];
+};
 
 export const mockCreateSongTagMutate = jest.fn(
   (_input: unknown, callbacks?: MutationCallbacks) => {
@@ -97,9 +122,14 @@ export const mockReplaceSongMutate = jest.fn(
   },
 );
 
+export const mockCreateSetSectionMutateAsync = jest.fn(
+  createSetSectionMutationResult,
+);
+
 export const mockInvalidateSongTags = jest.fn();
 export const mockInvalidateSong = jest.fn();
 export const mockInvalidateOrganizationTags = jest.fn();
+export const mockRefetchSetSections = jest.fn();
 export const mockInvalidateSet = jest.fn();
 
 export const setMockOrganizationTagsQuery = (
@@ -114,14 +144,16 @@ export const setMockSongTagsQuery = (
   mockSongTagsQuery = queryResult;
 };
 
-export const setMockSongSearchQuery = (
-  queryResult: SongSearchQueryResult,
-) => {
+export const setMockSongSearchQuery = (queryResult: SongSearchQueryResult) => {
   mockSongSearchQuery = queryResult;
 };
 
 export const setMockCreatedTag = (tag: Tag) => {
   mockCreatedTag = tag;
+};
+
+export const setMockCreatedSetSection = (setSection: SetSection) => {
+  mockCreatedSetSection = setSection;
 };
 
 export const resetMockTrpc = () => {
@@ -130,12 +162,53 @@ export const resetMockTrpc = () => {
   mockSongSearchQuery = createSongSearchQueryResult();
   mockCreatedTag = undefined;
   mockCreateTagHookCallbacks = undefined;
+  mockCreatedSetSection = undefined;
+  mockCreateSongTagMutate.mockClear();
+  mockDeleteSongTagMutate.mockClear();
+  mockCreateTagMutate.mockClear();
+  mockReplaceSongMutate.mockClear();
+  mockInvalidateSongTags.mockClear();
+  mockInvalidateSong.mockClear();
+  mockInvalidateOrganizationTags.mockClear();
+  mockTrpc.song.search.useQuery.mockClear();
+  mockTrpc.songTag.create.useMutation.mockClear();
+  mockTrpc.songTag.delete.useMutation.mockClear();
+  mockTrpc.songTag.getBySongId.useQuery.mockClear();
+  mockTrpc.setSection.create.useMutation.mockClear();
+  mockTrpc.setSectionSong.replaceSong.useMutation.mockClear();
+  mockTrpc.tag.create.useMutation.mockClear();
+  mockTrpc.tag.getByOrganization.useQuery.mockClear();
+  mockTrpc.useUtils.mockClear();
+  mockCreateSetSectionMutateAsync.mockReset();
+  mockCreateSetSectionMutateAsync.mockImplementation(
+    createSetSectionMutationResult,
+  );
+  mockRefetchSetSections.mockReset();
+  mockRefetchSetSections.mockResolvedValue(undefined);
+  mockInvalidateSet.mockReset();
+  mockInvalidateSet.mockResolvedValue(undefined);
 };
 
 export const mockTrpc = {
   song: {
     search: {
       useQuery: jest.fn(() => mockSongSearchQuery),
+    },
+  },
+  set: {
+    get: {
+      invalidate: mockInvalidateSet,
+    },
+  },
+  setSection: {
+    create: {
+      useMutation: jest.fn(() => ({
+        mutateAsync: mockCreateSetSectionMutateAsync,
+        isPending: false,
+      })),
+    },
+    getSectionsForSet: {
+      refetch: mockRefetchSetSections,
     },
   },
   songTag: {
@@ -184,6 +257,11 @@ export const mockTrpc = {
     set: {
       get: {
         invalidate: mockInvalidateSet,
+      },
+    },
+    setSection: {
+      getSectionsForSet: {
+        refetch: mockRefetchSetSections,
       },
     },
     song: {

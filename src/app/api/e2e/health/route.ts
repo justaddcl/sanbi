@@ -3,5 +3,11 @@ export const GET = () => {
     return Response.json({ error: "Not found" }, { status: 404 });
   }
 
-  return Response.json({ status: "ok" });
+  const instance = process.env.SANBI_E2E_INSTANCE;
+  return Response.json(
+    { status: "ok" },
+    {
+      headers: instance ? { "x-sanbi-e2e-instance": instance } : undefined,
+    },
+  );
 };

@@ -4,9 +4,7 @@ Sanbi has a narrow Playwright suite for protected app workflows. The suite uses 
 
 ## Required Environment
 
-Use a disposable database. The E2E seed truncates Sanbi tables and exits unless `SANBI_E2E=1` is present.
-
-Required variables:
+Copy [the env template](../.env.e2e.example) to the ignored `.env.e2e` in each worktree. Use a local Postgres role with `CREATEDB` permission and matching database URLs. The local commands read the database URLs from the file and use port `5432` if the URLs omit it. Use this shape:
 
 ```sh
 DATABASE_URL=postgresql://postgres:password@localhost:5432/sanbi_e2e
@@ -19,7 +17,7 @@ E2E_CLERK_USER_ID=user_...
 SANBI_E2E=1
 ```
 
-Use Clerk test or development instance keys only. The Clerk test user must exist, and its Clerk user ID must match `E2E_CLERK_USER_ID`.
+Use Clerk test or development instance keys. Locally, `CLERK_PUBLISHABLE_KEY` defaults to `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`. The Clerk test user must exist, and its Clerk user ID must match `E2E_CLERK_USER_ID`.
 
 CircleCI also needs these Clerk variables configured as project environment variables or context values. If they are absent, the E2E job validates the database schema push, then fails before the Playwright browser run with an explicit message so missing E2E coverage is not reported as a successful test run.
 
@@ -32,34 +30,37 @@ These variables control how the E2E harness behaves:
 | `SANBI_E2E=1` | Required for all E2E database seeding and Playwright app startup. The seed refuses to run without it because it truncates Sanbi tables before rebuilding the deterministic test data. |
 | `E2E_CLERK_USER_EMAIL` | Email address passed to Clerk's Playwright helper during the setup project. Prefer a dedicated Clerk test-mode address using the `+clerk_test` subaddress, for example `e2e+clerk_test@example.com`, so the suite does not depend on real email delivery. |
 | `E2E_CLERK_USER_ID` | Clerk user ID inserted into the local E2E database as the seeded admin user. This must match the Clerk user behind `E2E_CLERK_USER_EMAIL`; otherwise authenticated pages will load with a Clerk session that has no matching Sanbi membership. |
-| `E2E_PORT` | Optional port used when Playwright starts the Next dev server itself. Defaults to `3100`. |
-| `PLAYWRIGHT_BASE_URL` | Optional base URL for tests. If unset, Playwright uses `http://localhost:${E2E_PORT}`. Set this when you intentionally run against an already-started E2E app server. |
-| `PLAYWRIGHT_SKIP_WEB_SERVER=1` | Disables Playwright's built-in Next dev server startup. `pnpm test:e2e:reuse` sets this automatically and should be paired with a `PLAYWRIGHT_BASE_URL` that points at an app started with `.env.e2e`. |
+| `E2E_PORT` | Optional fixed port. Managed runs use an available port by default and fail if a fixed port is occupied. `pnpm dev:e2e` defaults to `3100`. |
+| `PLAYWRIGHT_BASE_URL` | Required on the command line for `pnpm test:e2e:reuse`. The managed runner sets it to the app it started. |
 | `CI` | CircleCI sets this automatically. Playwright uses it to reject `test.only`, run with two retries, serialize workers, and keep CI reporting predictable. |
 
-## Local Run
-
-1. Point `DATABASE_URL` and `POSTGRES_URL` at a disposable E2E database.
-2. Run `pnpm db:e2e:push`.
-3. Run `pnpm test:e2e`.
-
-The repo includes `.env.e2e.example` as a template. Copy the database credentials from your normal local `DATABASE_URL`, but use the `sanbi_e2e` database name.
-
-The default E2E command starts its own Next dev server on port `3100`. If an E2E server is already running on that port, Playwright reuses it after checking `/api/e2e/health`.
-
-If you intentionally start the app yourself with `.env.e2e`, run the tests without Playwright starting another server:
+## Local run
 
 ```sh
+pnpm test:e2e
+pnpm test:e2e placeholder-home --project=unauthenticated-desktop-chromium
+```
+
+The runner creates a fresh database on your local Postgres instance, pushes the schema, starts Next on a loopback port, and passes the same database to Playwright's seed project. The `sanbi_e2e` database in the template does not need to exist for a managed run. The runner connects to the `postgres` maintenance database to create and drop its own `sanbi_e2e_<id>` database. It stops the app and drops that database on completion, including on Ctrl+C or SIGTERM.
+
+Use separate worktrees for parallel runs. Each run gets its own port, database, report and browser state. Next still uses its development build directory within each worktree. Stop any other Next dev server in that checkout before running the suite there.
+
+Each managed run retains its report, Next log and `run.json` under `.e2e-runs/<id>/`. The JSON records the commit, whether the checkout had uncommitted changes, the exit code and database cleanup. Treat local reports, logs and browser state as private.
+
+If the runner reports a failed database drop, or it was force-killed before cleanup, wait for Postgres to be available and confirm the run has stopped. Drop only the disposable database named in that run's `run.json`. A passing Playwright report can still accompany a failed cleanup, so check the runner's exit code.
+
+## Reuse an app for debugging
+
+For this path, create the disposable database named in `.env.e2e` and use the same worktree for all commands.
+
+```sh
+pnpm db:e2e:push
+pnpm dev:e2e
+# In a second terminal, replace 3100 with E2E_PORT if set in .env.e2e
 PLAYWRIGHT_BASE_URL=http://localhost:3100 pnpm test:e2e:reuse
 ```
 
-Do not point `test:e2e:reuse` at a normal local dev server unless that server was started with `.env.e2e`; otherwise the app will use the wrong database while the Playwright setup seeds the E2E database.
-
-For seed debugging without running browsers:
-
-```sh
-pnpm db:e2e:seed
-```
+Reuse checks that the running app identifies the same database before Playwright starts. The setup project truncates and reseeds that database. Restart the app after changing its env, and drop the manual database when you're done. Use `pnpm db:e2e:seed` to seed it without running browsers.
 
 ## Test Organization
 
@@ -78,7 +79,7 @@ Project names do not need to match filenames. Spec files are mapped to projects 
 
 ## Artifacts
 
-Playwright keeps traces, videos, and screenshots only for failures. The generated `playwright-report`, `test-results`, and `playwright/.clerk` auth storage directory are ignored by git and uploaded by CircleCI.
+Playwright keeps traces, videos, and screenshots only for failures. Managed runs use the ignored `.e2e-runs` directory so that Playwright's cleanup of `test-results` during reuse or CI does not remove their evidence. CircleCI keeps its existing report and artifact paths.
 
 ## Coverage Strategy
 

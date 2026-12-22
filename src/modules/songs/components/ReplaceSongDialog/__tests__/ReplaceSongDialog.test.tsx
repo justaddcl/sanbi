@@ -5,6 +5,7 @@ import { createSongFixture } from "@testUtils/fixtures/songs";
 import {
   mockInvalidateSet,
   mockReplaceSongMutate,
+  mockTrpc,
   resetMockTrpc,
   setMockSongSearchQuery,
   type TrpcMockModule,
@@ -40,6 +41,7 @@ jest.mock("sonner", () => ({
     error: jest.fn(),
     loading: jest.fn(),
     success: jest.fn(),
+    warning: jest.fn(),
   },
 }));
 
@@ -182,6 +184,23 @@ describe("ReplaceSongDialog", () => {
     jest.clearAllMocks();
   });
 
+  it("clears replacement and search mock calls when reset", async () => {
+    renderReplaceSongDialog();
+
+    enterSearchInput("comm");
+    fireEvent.click(await getResultItem("song"));
+    fireEvent.click(screen.getByRole("button", { name: "Replace song" }));
+
+    expect(mockReplaceSongMutate).toHaveBeenCalled();
+    expect(mockTrpc.song.search.useQuery).toHaveBeenCalled();
+
+    resetMockTrpc();
+
+    expect(mockReplaceSongMutate).not.toHaveBeenCalled();
+    expect(mockTrpc.song.search.useQuery).not.toHaveBeenCalled();
+    expect(mockInvalidateSet).not.toHaveBeenCalled();
+  });
+
   it("advances to confirmation when selecting a title result", async () => {
     const onSongSelect = jest.fn();
     renderReplaceSongDialog({ onSongSelect });
@@ -243,10 +262,27 @@ describe("ReplaceSongDialog", () => {
     expect(typeof mutationOptions?.onError).toBe("function");
     expect(typeof mutationOptions?.onSuccess).toBe("function");
     await waitFor(() => {
-      expect(mockInvalidateSet).toHaveBeenLastCalledWith({ setId: "set-1" });
+      expect(mockInvalidateSet).toHaveBeenLastCalledWith(
+        { setId: "set-1" },
+        undefined,
+        { throwOnError: true },
+      );
     });
     expect(mockToast.dismiss).toHaveBeenCalled();
     expect(mockToast.success).toHaveBeenLastCalledWith("Song replaced");
     expect(mockSetOpen).toHaveBeenLastCalledWith(false);
+  });
+
+  it("warns when the set cannot refresh after a successful replacement", async () => {
+    mockInvalidateSet.mockRejectedValueOnce(new Error("Refresh failed"));
+    renderReplaceSongDialog();
+
+    enterSearchInput("comm");
+    fireEvent.click(await getResultItem("song"));
+    fireEvent.click(screen.getByRole("button", { name: "Replace song" }));
+
+    await waitFor(() => expect(mockToast.warning).toHaveBeenCalled());
+    expect(mockToast.success).toHaveBeenCalledWith("Song replaced");
+    expect(mockSetOpen).toHaveBeenCalledWith(false);
   });
 });

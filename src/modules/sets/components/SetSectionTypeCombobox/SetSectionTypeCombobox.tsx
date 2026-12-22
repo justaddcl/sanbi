@@ -68,33 +68,35 @@ export const SetSectionTypeCombobox: React.FC<SetSectionTypeComboboxProps> = ({
 
     if (!trimmedInput) return;
 
-    const [newSetSectionType] =
-      await createSetSectionTypeMutation.mutateAsync({
-        name: trimmedInput,
-        organizationId,
-      });
+    try {
+      const [newSetSectionType] =
+        await createSetSectionTypeMutation.mutateAsync({
+          name: trimmedInput,
+          organizationId,
+        });
 
-    if (newSetSectionType) {
-      toast.success(`${newSetSectionType.name} set section type created`);
-
-      // If a callback was provided, call it with the new section type
-      if (onCreateSuccess) {
-        onCreateSuccess(newSetSectionType);
+      if (!newSetSectionType) {
+        throw new Error("No section type was returned");
       }
 
-      // Update the selected value
-      onChange({
-        id: newSetSectionType.id,
-        label: newSetSectionType.name,
-      });
-
-      await apiUtils.setSectionType.getTypes.invalidate({
-        organizationId,
-      });
+      onCreateSuccess?.(newSetSectionType);
+      onChange({ id: newSetSectionType.id, label: newSetSectionType.name });
+      setIsOpen(false);
+      setNewSetSectionInputValue("");
+      toast.success(`${newSetSectionType.name} set section type created`);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Unknown error";
+      toast.error(`Could not create section type: ${message}`);
+      return;
     }
 
-    setIsOpen(false);
-    setNewSetSectionInputValue("");
+    await apiUtils.setSectionType.getTypes
+      .invalidate({ organizationId }, undefined, { throwOnError: true })
+      .catch(() => {
+        toast.warning(
+          "Section type created. Refresh the page to see all section types.",
+        );
+      });
   };
 
   return (

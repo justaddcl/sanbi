@@ -10,6 +10,7 @@
 /playwright/.clerk
 /playwright-report
 /test-results
+/.e2e-runs/
 
 # database
 /prisma/db.sqlite
