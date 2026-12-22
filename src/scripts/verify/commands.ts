@@ -1,12 +1,20 @@
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  copyFile,
+  mkdir,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import postgres from "postgres";
 
 import {
   buildReport,
+  type JourneyResult,
   journeyResultSchema,
   type MappedFeature,
   parseFeatureMap,
@@ -27,6 +35,7 @@ import {
   VERIFY_RUN_KIND,
   type VerifyRun,
 } from "./runs";
+import { type EvidenceReport, shareEvidence } from "./share";
 
 const SKILL_DIRECTORY = ".agents/skills/verify-sanbi";
 const FEATURES_DIRECTORY = path.join(SKILL_DIRECTORY, "features");
@@ -41,6 +50,7 @@ const USAGE = `Usage: pnpm verify:sanbi <command>
   doctor                        Check that the running app is worth driving
   look <path> [viewport]        Open a page signed in and save what it shows
   check <feature> [viewport]    Prove a mapped feature and write a report
+  share <pr> <feature>          Post the evidence on a pull request
   sign-in                       Replace an expired sign-in
   stop [run id]                 Stop the app and drop its database
 
@@ -77,6 +87,9 @@ const signInArgs = ["playwright", "test", "--project=setup-auth-chromium"];
 
 const getCommit = () =>
   execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+
+const hasUncommittedChanges = () =>
+  !!execFileSync("git", ["status", "--porcelain"], { encoding: "utf8" }).trim();
 
 const getRunEnv = (
   run: VerifyRun,
@@ -454,6 +467,31 @@ const readJourneyResults = async (directory: string) => {
   );
 };
 
+/** Moves recordings out of the private output, which is deleted on stop. */
+const saveRecordings = async (
+  run: VerifyRun,
+  directory: string,
+  journeys: JourneyResult[],
+) => {
+  await mkdir(path.join(directory, "recordings"));
+  const recordings: EvidenceReport["recordings"] = [];
+  for (const { journey, viewport, output } of journeys) {
+    const source = path.join(
+      run.directory,
+      "private",
+      "journeys",
+      output,
+      "video.webm",
+    );
+    if (existsSync(source)) {
+      const file = `recordings/${viewport}-${recordings.length + 1}.webm`;
+      await copyFile(source, path.join(directory, file));
+      recordings.push({ journey, viewport, file });
+    }
+  }
+  return recordings;
+};
+
 const check = async (args: string[], dependencies: VerifyDependencies) => {
   const { selected, positional } = parseViewports(args);
   const feature = await readFeature(positional[0] ?? "");
@@ -461,6 +499,8 @@ const check = async (args: string[], dependencies: VerifyDependencies) => {
   await holdBrowserLock(run.directory);
   const directory = await createEvidenceDirectory(run, feature.slug);
   const results = path.join(directory, "results");
+  const commit = getCommit();
+  const startedDirty = hasUncommittedChanges();
   const exitCode = await dependencies.run(
     [
       "playwright",
@@ -472,17 +512,21 @@ const check = async (args: string[], dependencies: VerifyDependencies) => {
     { ...env, SANBI_VERIFY_EVIDENCE_DIR: directory },
     (pid) => recordBrowserProcess(run.directory, pid),
   );
-  const dirty = !!execFileSync("git", ["status", "--porcelain"], {
-    encoding: "utf8",
-  }).trim();
+  // The app reloads as files change, so the code must match the commit from
+  // start to finish for the evidence to prove it.
+  const dirty =
+    startedDirty || hasUncommittedChanges() || getCommit() !== commit;
+  const checkedAt = new Date().toISOString();
+  const journeys = await readJourneyResults(results);
+  const recordings = await saveRecordings(run, directory, journeys);
   const report = buildReport({
     feature,
     driven: selected,
-    journeys: await readJourneyResults(results),
+    journeys,
     runnerPassed: exitCode === 0,
     context: {
-      Checked: new Date().toISOString(),
-      Commit: `${getCommit()}${dirty ? " with uncommitted changes" : ""}`,
+      Checked: checkedAt,
+      Commit: `${commit}${dirty ? " with uncommitted or changing code" : ""}`,
       App: `${url.origin}, run ${run.id}`,
       Viewports: selected
         .map(
@@ -496,7 +540,21 @@ const check = async (args: string[], dependencies: VerifyDependencies) => {
   await writeFile(path.join(directory, "report.md"), markdown);
   await writeFile(
     path.join(directory, "report.json"),
-    JSON.stringify(summary, null, 2) + "\n",
+    JSON.stringify(
+      {
+        title: feature.title,
+        commit,
+        dirty,
+        checkedAt,
+        ...summary,
+        recordings,
+        showedPrivateText: journeys.some(
+          (journey) => journey.showedPrivateText,
+        ),
+      },
+      null,
+      2,
+    ) + "\n",
   );
   console.log(
     `\n${markdown}\nReport: ${path.relative(process.cwd(), path.join(directory, "report.md"))}`,
@@ -517,6 +575,14 @@ export const runVerifyCommand = async (
       return look(args, dependencies);
     case "check":
       return check(args, dependencies);
+    case "share": {
+      const [pullRequest = "", feature = ""] = args;
+      if (!/^\d+$/.test(pullRequest) || !/^[a-z0-9-]+$/.test(feature)) {
+        throw new Error("Give a pull request number and a mapped feature.");
+      }
+      await shareEvidence(pullRequest, feature);
+      return 0;
+    }
     case "sign-in": {
       const { run, env } = await requireLiveRun(dependencies);
       await holdBrowserLock(run.directory);

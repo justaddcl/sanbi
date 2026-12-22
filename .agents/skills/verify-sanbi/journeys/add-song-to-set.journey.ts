@@ -35,6 +35,7 @@ const expectSongInSection = async (
     .getByTestId("song-content")
     .filter({ hasText: song.name });
   await expect(row).toBeVisible();
+  await row.scrollIntoViewIfNeeded();
   await expect(getSongKey(row, key)).toBeVisible();
   await expect(row).toContainText(songNotes);
 };

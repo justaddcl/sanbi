@@ -2,7 +2,7 @@ import { defineConfig } from "@playwright/test";
 import path from "node:path";
 
 import { getViewportOptions } from "../../../src/scripts/verify/browser";
-import { viewportNames } from "../../../src/scripts/verify/report";
+import { viewportNames, viewports } from "../../../src/scripts/verify/report";
 
 const {
   DATABASE_URL,
@@ -41,21 +41,30 @@ export default defineConfig({
   forbidOnly: true,
   quiet: true,
   reporter: [["list"]],
-  timeout: 60_000,
+  timeout: 240_000,
   // The dev server compiles a page the first time it is opened.
   expect: { timeout: 15_000 },
   use: {
     baseURL: PLAYWRIGHT_BASE_URL,
     storageState: SANBI_E2E_AUTH_FILE,
     actionTimeout: 15_000,
-    // Traces and videos record cookies and tokens. Screenshots are saved by
-    // the journeys instead.
+    // Traces record cookies and tokens. Screenshots are saved by the journeys.
     trace: "off",
-    video: "off",
     screenshot: "off",
   },
   projects: viewportNames.map((name) => ({
     name,
-    use: getViewportOptions(name),
+    use: {
+      ...getViewportOptions(name),
+      video: {
+        mode: "on",
+        size: viewports[name],
+        // Outlines and names each target before the action. The label is gone
+        // again before the action happens, so screenshots never include it.
+        show: { actions: { duration: 1_000, position: "top", fontSize: 16 } },
+      },
+      // Leaves time to see what each action did.
+      launchOptions: { slowMo: 800 },
+    },
   })),
 });

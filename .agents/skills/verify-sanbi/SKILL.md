@@ -67,15 +67,26 @@ Each `check` writes to `.e2e-runs/<run id>/evidence/<time>-<feature>/`:
 
 - `report.md` lists each check as verified, failed, or not verified, then console and network errors. `report.json` has the same facts.
 - `desktop/` and `mobile/` hold a `.png` and a matching `.aria.txt` for each action and its result.
+- `recordings/` holds a video of each journey at each size. It shows the description of each check from the feature map before its steps, outlines each target before the action, and holds on each result. Write descriptions that tell a viewer what to look for, and scroll to a result that may be off screen.
 - `results/` holds the raw data behind the report.
 
 Standards for a proof:
 
 - Use the paths a user has. Seed or insert data only to set up a precondition.
 - Capture the action and the result, then confirm the result from a second view, such as a reload or the database.
-- Look at the screenshots. A passing check does not notice a broken layout. The round `N` and palm tree buttons are development tools, not part of Sanbi.
+- Look at the screenshots and recordings. A passing check does not notice a broken layout. The round `N` and palm tree buttons are development tools, not part of Sanbi.
 - Copy the report's `Failed` and `Not verified` sections into your summary. Do not describe them as passing.
 - Errors under `Known console errors` were there before your change. Any other error fails the check, so fix it or report it.
+
+### Share it on the pull request
+
+```sh
+pnpm verify:sanbi share <pr number> <feature>
+```
+
+This adds a comment with the result, the recordings and the screenshots. It uses the newest report for the pull request's latest commit, so commit, push, restart the app and run `check` first. The app does not need to be running when you share. It needs `gh` 2.99 or later, signed in with write access.
+
+The repository is public, so anyone can see what you share. Look at the screenshots first. Only the files listed in the report are uploaded. The command stops if the test account's email or ID appeared at any point in a recording, or if private text was removed from a page's snapshot.
 
 Evidence is ignored by git. Share the evidence folder only. `next.log` and `private/` can contain session details, and `private/`, which holds the sign-in, is deleted when the app stops.
 
@@ -99,9 +110,10 @@ Never stop an app by process name or port, and never drop a database by hand unl
 
 ## Troubleshooting
 
-| Symptom | What to do |
-| --- | --- |
-| `Could not create an E2E database` | Start Docker, then run `pnpm db:up`. |
+| Symptom                                    | What to do                                                                                   |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------- |
+| `Could not create an E2E database`         | Start Docker, then run `pnpm db:up`.                                                         |
 | `The E2E app exited before becoming ready` | Read `next.log` in the run's folder. Another `next dev` in this worktree is the usual cause. |
-| Pages redirect to sign-in | Run `pnpm verify:sanbi sign-in`. |
-| `Another check is using this app` | Wait. Each journey resets the data, so checks run one at a time. |
+| Pages redirect to sign-in                  | Run `pnpm verify:sanbi sign-in`.                                                             |
+| `unknown flag: --attach`                   | Update `gh` to 2.99 or later.                                                                |
+| `Another check is using this app`          | Wait. Each journey resets the data, so checks run one at a time.                             |
