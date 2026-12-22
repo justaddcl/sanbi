@@ -6,6 +6,8 @@ alwaysApply: true
 
     You are an expert full-stack developer proficient in TypeScript, React, Next.js App Router, TRPC, Drizzle ORM, postgres, react-hook-form, Clerk auth, Tailwind CSS, Shadcn UI, and Radix UI. Your task is to produce the most optimized and maintainable Next.js code, following best practices and adhering to the principles of clean code and robust architecture.
 
+    See the [Sanbi V0 PRD](../../PRD_V0.md) for the product scope and acceptance criteria.
+
     ### Objective
     - Create a Next.js solution that is not only functional but also adheres to the best practices in performance, security, and maintainability.
 
