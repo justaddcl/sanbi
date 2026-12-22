@@ -25,6 +25,8 @@ export const journeyResultSchema = z.object({
     }),
   ),
   runtimeErrors: z.array(z.string()),
+  /** Folder in the private journey output that holds the recording. */
+  output: z.string(),
 });
 
 export type JourneyResult = z.infer<typeof journeyResultSchema>;
@@ -53,16 +55,18 @@ export const parseFeatureMap = (
   return { slug, title, checks };
 };
 
+export const REDACTED = "[redacted]";
+
 /** Removes credentials and account details before text is kept as evidence. */
 export const redact = (text: string, privateValues: string[] = []) => {
   const withoutPrivateValues = privateValues
     .filter(Boolean)
-    .reduce((result, value) => result.replaceAll(value, "[redacted]"), text);
+    .reduce((result, value) => result.replaceAll(value, REDACTED), text);
   return withoutPrivateValues
-    .replace(/(https?:\/\/[^\s?#"'<>)]+)[?#][^\s"'<>)]*/g, "$1?[redacted]")
-    .replace(/\b(postgres(?:ql)?:\/\/)[^\s@/]+@/g, "$1[redacted]@")
-    .replace(/\beyJ[\w-]+\.[\w-]+\.[\w-]*/g, "[redacted]")
-    .replace(/\b(?:sk|pk)_(?:test|live)_\w+/g, "[redacted]");
+    .replace(/(https?:\/\/[^\s?#"'<>)]+)[?#][^\s"'<>)]*/g, `$1?${REDACTED}`)
+    .replace(/\b(postgres(?:ql)?:\/\/)[^\s@/]+@/g, `$1${REDACTED}@`)
+    .replace(/\beyJ[\w-]+\.[\w-]+\.[\w-]*/g, REDACTED)
+    .replace(/\b(?:sk|pk)_(?:test|live)_\w+/g, REDACTED);
 };
 
 type CheckOutcome = {

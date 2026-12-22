@@ -436,6 +436,106 @@ describe("verify", () => {
     },
   );
 
+  describe("share", () => {
+    const commit = "a".repeat(40);
+    const feature = "create-song";
+    const screen = `desktop/${feature}-1-result`;
+    const recording = "recordings/desktop-1.webm";
+
+    const saveEvidence = async ({
+      dirty = false,
+      structure = "- heading",
+    } = {}) => {
+      const evidence = path.join(
+        directory,
+        ".e2e-runs",
+        "b".repeat(32),
+        "evidence",
+        `2026-01-01T00-00-00-000Z-${feature}`,
+      );
+      await mkdir(path.join(evidence, "desktop"), { recursive: true });
+      await writeFile(path.join(evidence, `${screen}.aria.txt`), structure);
+      await writeFile(
+        path.join(evidence, "report.json"),
+        JSON.stringify({
+          title: "Create a song",
+          commit,
+          dirty,
+          checkedAt: "2026-01-01T00:00:00.000Z",
+          result: "VERIFIED",
+          outcomes: [
+            {
+              id: feature,
+              description: "saves the song.",
+              viewport: "desktop",
+              status: "verified",
+              evidence: [`${screen}.png`, `${screen}.aria.txt`],
+            },
+          ],
+          problems: [],
+          runtimeErrors: [],
+          recordings: [
+            { journey: "a song", viewport: "desktop", file: recording },
+          ],
+        }),
+      );
+      return evidence;
+    };
+
+    /** Shares through a stand-in for gh, and returns what it was asked to post. */
+    const share = async (pullRequestCommit = commit) => {
+      const log = path.join(directory, "gh.log");
+      await writeFile(
+        path.join(directory, "bin", "gh"),
+        `#!/usr/bin/env node
+const args = process.argv.slice(2);
+if (args[1] === "view") {
+  console.log("${pullRequestCommit}");
+} else {
+  require("node:fs").writeFileSync(${JSON.stringify(log)}, JSON.stringify(args));
+}
+`,
+        { mode: 0o700 },
+      );
+      const { code } = await run("verify", {}, ["share", "12", feature])
+        .finished;
+      const posted = await readFile(log, "utf8").catch(() => undefined);
+      return {
+        code,
+        posted: posted ? (JSON.parse(posted) as string[]) : undefined,
+      };
+    };
+
+    it("uploads only screenshots and recordings", async () => {
+      const evidence = await saveEvidence();
+
+      const { code, posted } = await share();
+
+      expect(code).toBe(0);
+      expect(posted?.filter((_, i) => posted[i - 1] === "--attach")).toEqual([
+        recording,
+        `${screen}.png`,
+      ]);
+      const comment = await readFile(path.join(evidence, "comment.md"), "utf8");
+      expect(comment).toContain(`(${recording})`);
+      expect(comment).toContain(`(${screen}.png)`);
+      expect(comment).toContain(commit);
+    });
+
+    it.each([
+      ["an older commit", {}, "c".repeat(40)],
+      ["uncommitted changes", { dirty: true }, commit],
+      ["private text on screen", { structure: "- text: [redacted]" }, commit],
+    ])("posts nothing for %s", async (_, evidence, pullRequestCommit) => {
+      await saveEvidence(evidence);
+
+      await expect(share(pullRequestCommit)).resolves.toEqual({
+        code: 1,
+        posted: undefined,
+      });
+    });
+  });
+
   it("finishes the cleanup after the runner is killed", async () => {
     const execution = await startVerification();
     execution.child.kill("SIGKILL");

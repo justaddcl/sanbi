@@ -78,6 +78,7 @@ alwaysApply: true
     - For each new or changed check, break the code it covers, confirm that the report says `FAILED`, then restore the code.
     - Also run the checks for other mapped features that the change could affect. A refactor that should not change behavior needs only these existing checks.
     - The change is proved only when the final commit is `VERIFIED` at both sizes. Put the commit, the results, the deliberate break, and anything failed or not verified in the PR's Verification section.
+    - Then post the evidence on the PR with `pnpm verify:sanbi share <pr> <feature>`, for each feature you checked, so that reviewers can see the change without running it.
     - Never remove a check, loosen it, or add a known console error to get a clean report. If something cannot be proved, say so and do not call the PR ready.
     - Skip this for changes that cannot affect the running app, such as docs, tests, and CI config.
 

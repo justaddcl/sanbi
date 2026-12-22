@@ -35,6 +35,7 @@ const createJourney = (
     evidence: [`${id}.png`, `${id}.aria.txt`],
   })),
   runtimeErrors: [],
+  output: "example-output",
   ...overrides,
 });
 

@@ -26,6 +26,8 @@ type Proof = {
 
 const evidenceDirectory = process.env.SANBI_VERIFY_EVIDENCE_DIR!;
 
+const FINAL_SCREEN_MS = 1_500;
+
 const toFileName = (text: string) =>
   text.toLowerCase().replace(/[^a-z0-9]+/g, "-");
 
@@ -87,6 +89,8 @@ export const test = base.extend<{ proof: Proof }>({
       if (!passed) {
         await proof.capture("failure").catch(() => undefined);
       }
+      // Keeps the last screen in the recording long enough to read.
+      await page.waitForTimeout(FINAL_SCREEN_MS).catch(() => undefined);
       const result: JourneyResult = {
         viewport,
         journey: testInfo.title,
@@ -94,6 +98,7 @@ export const test = base.extend<{ proof: Proof }>({
         error: getError(testInfo),
         checks,
         runtimeErrors: [...runtimeErrors],
+        output: path.basename(testInfo.outputDir),
       };
       await writeFile(
         path.join(
