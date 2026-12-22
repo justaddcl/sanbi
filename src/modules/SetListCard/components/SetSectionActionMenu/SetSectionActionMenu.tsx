@@ -264,17 +264,19 @@ export const SetSectionActionMenu: React.FC<SetSectionActionMenuProps> = ({
             <AlertDialogTitle className="text-lg font-semibold">
               Remove {setSection.type.name} section
             </AlertDialogTitle>
-            <AlertDialogDescription>
-              <VStack className="gap-2 text-slate-700">
-                <Text>
-                  Are you sure you want to remove the {setSection.type.name}{" "}
-                  section from this set?
-                </Text>
-                <Text>
-                  This can&apos;t be undone and you&apos;ll have to re-create
-                  this section and re-add all the songs.
-                </Text>
-              </VStack>
+            <AlertDialogDescription asChild>
+              <div>
+                <VStack className="gap-2 text-slate-700">
+                  <Text>
+                    Are you sure you want to remove the {setSection.type.name}{" "}
+                    section from this set?
+                  </Text>
+                  <Text>
+                    This can&apos;t be undone and you&apos;ll have to re-create
+                    this section and re-add all the songs.
+                  </Text>
+                </VStack>
+              </div>
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
