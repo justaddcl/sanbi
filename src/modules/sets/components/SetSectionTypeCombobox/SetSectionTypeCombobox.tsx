@@ -68,36 +68,35 @@ export const SetSectionTypeCombobox: React.FC<SetSectionTypeComboboxProps> = ({
 
     if (!trimmedInput) return;
 
-    await createSetSectionTypeMutation.mutateAsync(
-      { name: trimmedInput, organizationId },
-      {
-        async onSuccess(createSetSectionTypeMutationResult) {
-          const [newSetSectionType] = createSetSectionTypeMutationResult;
+    try {
+      const [newSetSectionType] =
+        await createSetSectionTypeMutation.mutateAsync({
+          name: trimmedInput,
+          organizationId,
+        });
 
-          if (newSetSectionType) {
-            toast.success(`${newSetSectionType.name} set section type created`);
+      if (!newSetSectionType) {
+        throw new Error("No section type was returned");
+      }
 
-            // If a callback was provided, call it with the new section type
-            if (onCreateSuccess) {
-              onCreateSuccess(newSetSectionType);
-            }
+      onCreateSuccess?.(newSetSectionType);
+      onChange({ id: newSetSectionType.id, label: newSetSectionType.name });
+      setIsOpen(false);
+      setNewSetSectionInputValue("");
+      toast.success(`${newSetSectionType.name} set section type created`);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Unknown error";
+      toast.error(`Could not create section type: ${message}`);
+      return;
+    }
 
-            // Update the selected value
-            onChange({
-              id: newSetSectionType.id,
-              label: newSetSectionType.name,
-            });
-
-            await apiUtils.setSectionType.getTypes.invalidate({
-              organizationId,
-            });
-          }
-        },
-      },
-    );
-
-    setIsOpen(false);
-    setNewSetSectionInputValue("");
+    await apiUtils.setSectionType.getTypes
+      .invalidate({ organizationId }, undefined, { throwOnError: true })
+      .catch(() => {
+        toast.warning(
+          "Section type created. Refresh the page to see all section types.",
+        );
+      });
   };
 
   return (

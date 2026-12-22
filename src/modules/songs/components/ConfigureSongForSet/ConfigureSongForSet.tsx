@@ -203,39 +203,43 @@ export const ConfigureSongForSet: React.FC<ConfigureSongForSetProps> = ({
     const setSectionToAddTo = sectionsForSetData.find(
       (setSection) => setSection.id === setSectionId,
     );
-    const setSectionSongPosition = setSectionToAddTo!.songs.length; // using non-null assertion since in the happiest path where we don't add any new set sections to the set, this set section already exists
+    if (!setSectionToAddTo || !key) {
+      toast.error("Choose a set section and key before adding the song");
+      return;
+    }
 
-    await addSetSectionSongMutation.mutateAsync(
-      {
+    try {
+      await addSetSectionSongMutation.mutateAsync({
         organizationId: userMembership.organizationId,
         songId,
         setSectionId,
-        key: key!,
-        position: setSectionSongPosition,
+        key,
+        position: setSectionToAddTo.songs.length,
         notes: notes ?? null,
-      },
-      {
-        async onSuccess(data) {
-          logger.info(
-            "🤖 [createSetSectionSongMutation/onSuccess] ~ data:",
-            data,
-          );
+      });
+    } catch (error) {
+      logger.error(error, "Could not add song to the set");
+      const message = error instanceof Error ? error.message : "Unknown error";
+      toast.error(`Could not add song to the set: ${message}`);
+      return;
+    }
 
-          await apiUtils.set.get.invalidate({
-            setId,
-          });
+    try {
+      await apiUtils.set.get.invalidate({ setId }, undefined, {
+        throwOnError: true,
+      });
+      toast.success("Song added to the set!");
+    } catch (error) {
+      logger.error(error, "Could not refresh the set after adding the song");
+      toast.warning("Song added. Refresh the page to see the updated set.");
+    }
 
-          toast.success("Song added to the set!");
+    setDialogStep("search");
 
-          setDialogStep("search");
-
-          if (!addAnotherSong) {
-            // close the dialog
-            onSubmit?.();
-          }
-        },
-      },
-    );
+    if (!addAnotherSong) {
+      // close the dialog
+      onSubmit?.();
+    }
   };
 
   const goBackToSearch = () => setDialogStep("search");
