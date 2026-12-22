@@ -52,19 +52,17 @@ The product should feel:
 - One active organization/team per user.
 - Organization creation for users without a team.
 - Organization/team settings.
-- Team archive and reactivation flow.
 - Event type management.
-- Event type categories.
 - Set section type management.
 - Tag management.
-- Dashboard for upcoming favorite event sets.
+- Date-ordered dashboard for upcoming sets.
 - Sets Library with filters.
 - Set Detail builder.
 - Songs Library with quick add-to-set action.
 - Song Detail with notes, tags, resources, and usage history.
 - Unified song search across titles and tags.
-- Create, archive, unarchive, delete, and duplicate sets.
-- Create, archive, unarchive, delete, favorite, and manage songs.
+- Create, archive, restore, delete and duplicate sets.
+- Create, archive, restore, delete and manage songs.
 - Add, remove, reorder, and replace songs in sets.
 - Add, remove, and reorder sections and standalone notes in sets.
 - Per-song preferred key.
@@ -94,7 +92,12 @@ The product should feel:
 - Resource type taxonomy.
 - Advanced cross-object search.
 - Song completion checklist.
-- Team archive history or switching between archived teams.
+- Self-serve workspace archiving, recovery, workspace deletion and account deletion.
+- Slug-based URLs and slug editing.
+- A dedicated Search page.
+- Dashboard event categories, readiness cues and missing-set prompts.
+- New song favourite controls and filters.
+- Moving standalone notes between ordering lists.
 - Clerk vs. better-auth migration/evaluation.
 - Tempo, BPM, time signature, artist, album, or recording metadata as primary song fields.
 
@@ -115,124 +118,37 @@ Acceptance criteria:
 - User can change password through Clerk.
 - User can change name through Clerk.
 - Sanbi app shell includes a clear user/account affordance.
-- No custom Sanbi account-management UI is required in V0 beyond access to Clerk.
+- Use Clerk for self-serve account changes. Route deletion requests through pilot support.
 
 ## Organization and onboarding
 
-Sanbi supports many organizations globally, but a V0 user may only belong to one active organization/team.
+Sanbi supports multiple workspaces. A V0 user can belong to one active workspace.
 
-Acceptance criteria:
-
-- If a signed-in user has no team, redirect them to create a team.
-- User must create a team before accessing Dashboard, Sets, Songs, Search, or Settings.
-- Team creator becomes the organization owner.
-- V0 exposes no member management or role management UI.
-- User-facing URLs prefer organization slug when available.
-- If no usable slug exists, URLs may fall back to organization UUID.
-- Team name appears in the app shell as normal workspace context.
-
-Example routes:
-
-- `/example-church`
-- `/example-church/sets`
-- `/example-church/sets/:setId`
-- `/example-church/songs`
-- `/example-church/songs/:songId`
-- `/example-church/search`
-- `/example-church/settings`
+- Signed-in users without a workspace go to team creation before they can access the planning pages.
+- The server creates the workspace, the signed-in user’s owner membership and the workspace defaults together. If setup fails, the user can retry without leaving a partial workspace.
+- Owners can perform the same song, set and settings actions as admins in their workspace. Verify this with a newly onboarded owner.
+- Use workspace IDs in routes and show the team name in the app shell. Workspace display names can repeat.
+- Member and role management are out of scope.
 
 ## Team archive and deletion
 
-Archive a workspace before permanently deleting it.
-
-Acceptance criteria:
-
-- User can archive their team from Settings.
-- If the user has an archived team and no active team, they see a recovery gate after login.
-- Recovery gate requires user to reactivate or permanently delete the archived team before creating another team.
-- Archiving a team preserves all team data.
-- Only the workspace owner can archive, reactivate or permanently delete the workspace.
-- Workspace deletion has its own confirmation in Workspace settings or the archive recovery screen. It explains that all workspace-owned data will be removed, including set history.
-- The archive recovery screen gives the owner access to recovery actions. Planning pages stay unavailable until the workspace is reactivated.
-- If workspace cleanup fails, keep the workspace archived and let the owner retry.
-- Resolve the owned workspace before completing account deletion so workspace data always has an owner or is removed.
+Pilot support handles workspace and account deletion requests. Confirm the requester owns the workspace and resolve workspace-owned data before completing account deletion. During pilot setup, verify that Clerk account controls cannot bypass this flow. Workspace archiving and the recovery screen are future work.
 
 ## Settings
 
-V0 Settings should be useful but not expansive.
-
-Settings sections:
-
-- Workspace
-- Archive
-- Event Types
-- Set Section Types
-- Tags
-- Account danger actions or account-management entry point
-
-Workspace settings:
-
-- Rename team.
-- Change slug if available.
-- Archive team.
-- Permanently delete team.
-- Delete own account after resolving workspace data.
-
-Event type settings:
-
-- Create event type.
-- Rename event type.
-- Keep event type names unique within each workspace.
-- Change event type category.
-- No event type archive in V0.
-
-Set section type settings:
-
-- Create section type.
-- Rename section type.
-- Keep section type names unique within each workspace.
-- Delete section type only if unused.
-- Block deletion if used by existing set sections.
-
-Tag settings:
-
-- Create tag.
-- Rename tag.
-- Delete tag with confirmation.
-- Tags are unique and normalized case-insensitively per team.
-- Deleting a tag removes it from songs.
+- **Workspace** lets the owner rename the team and change its time zone.
+- **Archive** lists archived songs and sets for restoration or permanent deletion.
+- **Event types** lets users create and rename event types.
+- **Set section types** lets users create and rename section types. Delete a type only if no section uses it.
+- **Tags** lets users create and rename tags, and delete them with confirmation. Deleting a tag removes it from songs.
 
 ## Event types
 
-Sets are defined by event type plus date. Sets do not have custom names in V0.
-
-Default event types for new teams:
-
-- `Sunday Service`
-- `Team Meeting`
-
-Event type categories:
-
-- V0 has two categories.
-- Working labels are `Favorite Events` and `Additional Events`.
-- Final copy may change.
-- Favorite/standard event types are recurring/high-priority planning objects.
-- Additional/special event types are seasonal, ad-hoc, retreat, worship night, series, or occasional events.
-- New user-created event types default to the additional/special category.
-- Users can move event types between categories.
-
-Acceptance criteria:
-
-- User can create new event types.
-- User can rename default or custom event types.
-- User can recategorize event types.
-- Event type category drives Dashboard prominence.
-- Event type category helps filtering and organization.
-- Event type category does not change permissions, recurrence, templates, or analytics in V0.
+Each workspace starts with `Sunday Service` and `Team Meeting`. Users can create and rename event types. Names are unique within their workspace.
 
 ## Sets
 
-A set is identified by event type plus date.
+A set is identified by event type plus date. V0 supports one active set per event type and date. If a pilot needs two separate plans for the same event type and date, revisit this rule and give each plan a visible time or label.
 
 Acceptance criteria:
 
@@ -241,11 +157,10 @@ Acceptance criteria:
 - Set has optional set notes.
 - Set has archived state.
 - Set can be empty.
-- Set can have zero sections and zero songs.
+- A set can contain standalone notes even when it has no sections or songs.
 - Newly created set starts blank.
-- Active sets are unique by team, event type, and date.
-- Archived sets are excluded from active uniqueness.
-- User can archive and restore a set. If an active set has the same event type and date, keep the original archived and let the user choose another event type or date before restoring it.
+- Create, edit, duplicate and restore check for an active set with the same event type and date. Show the conflict and let the user choose another event type or date. Leave the original set as it was if the change cannot be saved. Archived sets do not reserve that date and event type.
+- Users can archive and restore a set.
 - A set can be permanently deleted from Settings → Archive after confirmation.
 - Deleting a set dated today or earlier warns that related song usage history will be removed.
 
@@ -291,7 +206,7 @@ Song creation:
 
 Song title duplicate behavior:
 
-- Song titles are normalized for duplicate detection.
+- For duplicate detection, trim leading and trailing whitespace and compare song titles case-insensitively.
 - Song titles are not strictly unique.
 - If creating a song with an exact normalized match, warn the user.
 - User can choose existing song or create a new song anyway.
@@ -304,7 +219,6 @@ Song metadata in V0:
 - Notes
 - Tags
 - Resources
-- Favorite status
 - Archived state
 - Usage history
 
@@ -390,7 +304,8 @@ Standalone notes:
 
 - A note has a short title and optional details. Use it for a reading, welcome, transition or a pre-service cue such as `6:05 pm · Countdown begins`.
 - Users can add, edit, remove and reorder notes in Set Detail on mobile and desktop. Use **Add note** for a new row.
-- At set level, notes share an order with sections. Within a section, notes share an order with songs. Users can move a note independently of the rows around it.
+- At set level, notes share an order with sections. Within a section, notes share an order with songs. Reordering moves a note within its current list. The first row cannot move up and the last row cannot move down.
+- Users can create a note in either place. Moving an existing note to another section or between set and section level is out of scope for V0.
 - Copying or duplicating a set preserves note text and order. Standalone notes are excluded from song counts and play history.
 
 Set notes:
@@ -416,8 +331,7 @@ Tags are reusable team-level labels for songs.
 
 Acceptance criteria:
 
-- Tags are unique case-insensitively per team.
-- Tags are normalized.
+- Trim leading and trailing whitespace and compare names case-insensitively when checking whether a tag already exists in the workspace.
 - Users can create tags from song workflows.
 - Users can manage tags in Settings.
 - Renaming a tag updates it everywhere.
@@ -440,34 +354,7 @@ Acceptance criteria:
 
 ## Dashboard
 
-Dashboard is the planning home base.
-
-Dashboard V0 behavior:
-
-- Show the next upcoming set for each favorite event type.
-- Default favorite event types are `Sunday Service` and `Team Meeting`.
-- Dashboard category behavior is user-managed, not hardcoded.
-- Show current-month additional/special sets in a secondary area.
-- If no upcoming favorite set exists, show an empty/create prompt.
-- Dashboard does not include full set editing.
-- Dashboard includes a clear primary action to create a set.
-- Dashboard includes obvious navigation into sets.
-
-Acceptance criteria:
-
-- User sees upcoming favorite event sets after login.
-- User can open an upcoming set.
-- User can create a missing set from an empty prompt.
-- User can see event date, event type, song count, sections, songs, and keys when available.
-- Dashboard shows lightweight readiness cues.
-- Dashboard does not require recurrence rules in V0.
-
-Readiness cues:
-
-- Set with no songs or standalone notes.
-- Section with no songs or standalone notes.
-- Missing keys.
-- Favorite event with no upcoming set.
+Show active sets dated today or later, ordered by date from nearest to furthest. Include one-off events regardless of month. Users can see the event type and date, open a set, create a set or visit the Sets Library. When there are no upcoming sets, show the create action.
 
 ## Sets library
 
@@ -475,15 +362,13 @@ Sets Library is for browsing and filtering all sets.
 
 Acceptance criteria:
 
-- Shows active/non-archived sets by default.
-- Archived sets are hidden unless explicitly requested.
+- Shows active sets. Use Settings → Archive for the archived list.
 - Supports filtering by event type.
 - Supports filtering by date range.
 - Supports sorting by date.
 - Allows opening set detail.
 - Allows creating a set.
 - Allows duplicating a set.
-- May include an archive action.
 
 ## Songs library
 
@@ -491,31 +376,17 @@ Songs Library is for browsing and managing the song library.
 
 Acceptance criteria:
 
-- Shows active/non-archived songs by default.
-- Archived songs are hidden unless explicitly requested.
-- Supports search by song title.
-- Supports filtering by tags.
-- Supports sorting where feasible.
-- Shows title, preferred key, tags, last played date, favorite state, and resource/notes indicators.
+- Shows active songs. Use Settings → Archive for the archived list.
+- Uses the same title-and-tag search as the header search dialog, and supports tag filters.
+- Sorts the unfiltered list by title and search results by relevance.
+- Shows title, preferred key, tags, last played date and resource or notes indicators.
 - Allows opening Song Detail.
 - Allows creating a song.
 - Allows quick add-to-set directly from list rows/results.
-- Allows favorite/unfavorite if surfaced.
-- May include an archive action.
 
 ## Search
 
-V0 global search is song-focused.
-
-Acceptance criteria:
-
-- One unified search input searches song titles and tags.
-- Results show match context.
-- Results can indicate title match or tag match.
-- Results allow opening Song Detail.
-- Results allow adding song to a set.
-- Sets are not part of global search in V0.
-- Sets are found through Sets Library filters.
+The header search dialog and Songs Library share the same song search. Both match titles and tags, show matching tags when relevant, and allow users to open Song Detail or add a song to a set. Search and add or replace pickers show active songs. Find sets through the Sets Library.
 
 ## Song detail
 
@@ -533,13 +404,11 @@ Acceptance criteria:
 - Allows editing song notes.
 - Shows resources.
 - Allows adding/removing resources.
-- Shows favorite state.
-- Allows favorite/unfavorite.
 - Shows archived banner if archived.
 - Allows archive and restore. Permanent deletion is available in Settings → Archive.
 - Shows last played date based only on past/today sets.
 - Shows usage timeline.
-- Shows future scheduled uses separately or clearly worded as future usage if present.
+- Shows scheduled uses in active future sets separately from history.
 - Multiple appearances in one set appear as separate usage entries.
 
 Usage timeline entry includes:
@@ -552,20 +421,15 @@ Usage timeline entry includes:
 
 ## Last played and usage history
 
-Last played:
+Use the workspace’s local calendar date for upcoming lists, usage history and deletion. Suggest a time zone from the browser during setup and let the owner confirm or change it.
 
-- Based only on sets dated today or earlier.
-- Future scheduled sets do not count as last played.
-
-Usage history:
-
-- Each song placement is shown separately.
-- Multiple placements in one set are shown separately.
-- Future scheduled uses can appear if clearly worded as future usage.
+- **Last played** is the latest set date on or before today with a placement for that song. This is inferred from the set date. A set scheduled later today can appear in both Upcoming and history.
+- Each placement has its own history entry. Archived sets dated today or earlier still count, with an archived label. An archived future set is not a scheduled use.
+- Show future placements in active sets separately as scheduled uses.
 
 ## Archive and delete rules
 
-Owners and admins archive songs and sets from their usual menus. After archiving, offer **Undo** and **View archive**. Archived items stay accessible from existing links or history where appropriate, with an archived banner and a restore action.
+Owners and admins archive songs and sets from their usual menus. After archiving, offer **Undo** and **View archive**. Archived items stay accessible from existing links and history, with an archived banner and a restore action.
 
 Settings → Archive lists archived songs and sets. Owners and admins can restore or permanently delete one item at a time. Leave bulk deletion for later.
 
@@ -575,7 +439,7 @@ Before deleting an archived song, show the sets that use it, link to them, and d
 - Preserve the title, placement key, placement notes and order in sets dated today or earlier. The row stays readable and copies with the set. Show that the song was removed from the library where the song link would normally appear.
 - Apply the changes together. The owner or admin can cancel and leave the song archived if an upcoming set still needs it.
 
-Deleting an archived set removes its placements and their song usage history. The confirmation explains the effect on history for sets dated today or earlier. Workspace deletion follows the separate recovery and deletion flow in Workspace settings.
+Deleting an archived set removes its placements and their song usage history. The confirmation explains the effect on history for sets dated today or earlier.
 
 ## Duplicate sets
 
@@ -586,7 +450,7 @@ Acceptance criteria:
 - User can duplicate an existing set.
 - Duplicate flow asks for new date.
 - Duplicate flow asks for new event type.
-- Duplicate flow allows optional notes.
+- Set notes start blank. The user can enter new notes for the copy, including the new roster.
 - Duplicate preserves sections.
 - Duplicate preserves songs.
 - Duplicate preserves section order.
@@ -594,7 +458,7 @@ Acceptance criteria:
 - Duplicate preserves set-specific keys.
 - Duplicate preserves set-specific song notes.
 - Duplicate preserves standalone notes and their positions in the set and within sections.
-- If the original includes a historical row for a deleted song, flag it in the copy so the user can replace or remove it. The copied row does not count as a scheduled song use.
+- In a future set, flag any historical song row without a library link so the user can replace or remove it. This applies after duplication and after changing a set date. These rows do not count as scheduled song uses.
 - Formal reusable templates are out of scope.
 
 ## Export and share
@@ -626,8 +490,10 @@ Scripture: Luke 2:1–7
 2. I Love You Lord / What A Beautiful Name - Key: G
    Note: Start with chorus, keys only first verse.
 
+Transition: Allow time for the readers to return to their seats.
+
 Prayer
-3. Draw Me Close To You - Key: C
+3. Draw Me Close To You
 
 Set Notes
 Keep ministry time flexible after the second song.
@@ -635,20 +501,7 @@ Keep ministry time flexible after the second song.
 
 ## Mobile and desktop requirements
 
-Mobile and desktop are equally important for V0.
-
-Acceptance criteria:
-
-- Dashboard works well on mobile and desktop.
-- Set Detail works well on mobile and desktop.
-- Song Detail works well on mobile and desktop.
-- Sets Library works well on mobile and desktop.
-- Songs Library works well on mobile and desktop.
-- Search works well on mobile and desktop.
-- Settings works well on mobile and desktop.
-- Reordering is usable without drag-and-drop.
-- All core workflows are possible on mobile.
-- Desktop may offer richer density and drag-and-drop affordances.
+At a 390 px viewport and on desktop, a leader can create a set, add sections, songs and notes, reorder the plan, duplicate it and copy the result. The mobile flow works without horizontal scrolling, hover or dragging. Provide button or menu controls for moving songs, sections and notes.
 
 ## Pilot import strategy
 
@@ -665,265 +518,37 @@ Acceptance criteria:
 
 Likely V0 changes:
 
-- Add organization archive state, such as `archivedAt`.
-- Add event type category behaviour for dashboard grouping and filtering. Check whether the existing favourite flag can represent the two categories.
+- Store the workspace time zone and use one workspace-local date rule for upcoming sets, play history and deletion.
+- Allow repeated workspace display names. Keep any existing identifiers required by the schema while V0 routes use workspace IDs.
 - Enforce active-set uniqueness by workspace, event type and date for create, edit, duplicate and restore. Check existing data for conflicts before adding the rule.
 - Scope event and section type name uniqueness to each workspace so every new workspace can receive its own defaults.
-- Add case-insensitive/normalized uniqueness for tags.
-- Support slug-based organization lookup with UUID fallback.
+- Check existing tags for conflicts before enforcing workspace-scoped uniqueness on trimmed, case-insensitive names.
 - Store the song title and placement details needed to keep historical rows readable after library deletion. Keep future references and library deletion consistent if cleanup fails.
 - Support standalone notes at set and section level with shared ordering alongside sections or songs respectively.
 - Keep `songs.tempo` hidden/unused.
 - Consider normalized-name fields or indexes for duplicate song detection.
-- Create workspace-owned default event types and section types during onboarding.
+- Create the workspace, owner membership and workspace defaults in one server-side operation. Check server-side workspace permissions for owner and admin actions.
+
+## Build order
+
+Set Detail, Song Detail, set duplication and the header search dialog are already in place. The current dashboard lists sets. The two libraries, Settings → Archive, standalone notes and copy-to-clipboard still need their V0 workflows.
+
+1. Verify new owners can manage their workspace and establish the shared date rule.
+2. Build the standalone note and copy flows on Set Detail. Make duplication preserve the running order.
+3. Build the Sets Library and the upcoming dashboard, then finish the Songs Library and archive workflows.
 
 ## Success criteria
 
-V0 succeeds if a worship leader can:
+A newly onboarded owner can create a candlelight set, add existing and new songs, put a reading between songs and a cue between sections, and record the roster in set notes. On mobile, they can reorder the plan without dragging and copy it into another app. The copied text follows the displayed order. A duplicate keeps that order and the placement details, with blank set notes ready for the new roster.
 
-- Create an account.
-- Create a team.
-- Create a set.
-- Open an upcoming set from Dashboard.
-- Add sections to a set.
-- Add songs to a set.
-- Quick-create a song while building a set.
-- Reorder songs and sections.
-- Set song keys for a set.
-- Add set notes and set-specific song notes.
-- Search the song library by title or tag.
-- Add a song to a set from search/library.
-- View a song's preferred key, notes, resources, tags, and usage history.
-- Build and copy a candlelight running order with songs, readings between songs, and cues between sections. The same sequence survives reordering and duplication.
-- Use the app effectively on mobile and desktop.
+A leader can find an upcoming one-off set from the dashboard or Sets Library, and find songs by title or tag from the shared search. They can see each song’s key, notes, tags, resources and usage in Song Detail.
 
-## Design exploration appendix
+The archive flow passes when an owner can restore an archived song or set, and can delete an archived song used in both a future and a past set. The confirmation shows both sets. The future placement is removed, and the past placement stays readable and can be copied with the set.
 
-The mockup exercise below explores design options. The product requirements above define V0 acceptance.
+## Pilot questions
 
-### Design objective
+- Check whether pilot churches need different plans for multiple services of the same event type on one day.
+- Confirm how pilot support will handle data deletion and assisted song seeding before onboarding churches.
+- Verify whether a pilot leader can plan and share their services using Sanbi, including one with readings and transitions.
 
-Create high-fidelity product mockups for Sanbi that explore strong visual and interaction directions for a logged-in SaaS worship planning app.
-
-The design should help evaluate:
-
-- Mobile-first set planning.
-- Clear dashboard planning hierarchy.
-- Calm song-library management.
-- Tactile and efficient set editing.
-- Warm, human product personality without church cliches.
-
-### Phase 1 exploration deliverable
-
-Create three distinct design directions.
-
-Each direction must include:
-
-- Dashboard mobile
-- Dashboard desktop
-- Set Detail mobile
-- Set Detail desktop
-- Song Detail mobile
-- Song Detail desktop
-- Direction name
-- One-sentence concept
-- Visual language
-- Typography personality
-- Color system
-- Layout system
-- Navigation model
-- Interaction personality
-- Mobile adaptation notes
-- Strengths
-- Tradeoffs
-- Visual QA notes
-- Recommendation for strongest direction
-
-Phase 1 does not need every modal or every V0 screen.
-
-After choosing one direction, expand into:
-
-- Dashboard
-- Sets Library
-- Set Detail
-- Songs Library
-- Song Detail
-- Search
-- Settings
-- Create set flow
-- Create song flow
-- Add song to set flow
-- Replace song flow
-- Duplicate set flow
-- Resource editing flow
-- Archive/delete confirmations
-- Team archive/reactivation flow
-
-### Required app shell
-
-Every mockup must show a real app shell.
-
-Desktop shell:
-
-- Persistent left sidebar.
-- Sanbi wordmark/logo.
-- Current team context such as `Example Church`.
-- Dashboard nav item.
-- Sets nav item.
-- Songs nav item.
-- Search nav item.
-- Settings utility area.
-- User/account affordance.
-
-Mobile shell:
-
-- Mobile-first navigation pattern.
-- Dashboard, Sets, Songs, and Search must remain easy to access.
-- Settings and account can be secondary.
-- Core actions must be tappable.
-- Nothing should rely only on hover.
-
-### Required product screens
-
-Dashboard:
-
-- Shows next upcoming set for each favorite event type.
-- Shows current-month additional/special sets secondarily.
-- Shows missing-set empty prompts.
-- Includes create set action.
-- Includes readable section/song/key previews.
-
-Set Detail:
-
-- Primary editing workspace.
-- Shows event type and date.
-- Shows set notes.
-- Shows sections.
-- Shows songs in order.
-- Shows song keys.
-- Shows per-song set notes.
-- Supports add section.
-- Supports add song and add note.
-- Supports reordering notes alongside sections or songs.
-- Supports replace/remove actions.
-- Must work well on mobile.
-
-Song Detail:
-
-- Song profile and history page.
-- Shows title, preferred key, tags, notes, resources, favorite state, archived state.
-- Shows last played.
-- Shows usage timeline.
-- Clearly distinguishes future scheduled usage if present.
-- Includes add-to-set action.
-
-### Visual personality
-
-Sanbi should combine:
-
-- Linear-like clarity.
-- Notion-like approachable organization.
-- Teenage Engineering / Native Instruments-inspired tactile personality.
-- Warmth and soul without decorative religious imagery.
-
-Avoid:
-
-- Generic KPI dashboards.
-- Marketing-site layouts.
-- Purple-gradient SaaS cliches.
-- Overly rounded card walls.
-- Crosses, stained glass, or religious stock imagery.
-- Artist, album, BPM, or performance metadata emphasis.
-- Dense tables unless strongly justified.
-
-### Content rules
-
-Use Example Church as example team.
-
-Example event types:
-
-- Sunday Service
-- Team Meeting
-- Good Friday Service
-- Candlelight Service
-- Retreat AM Session
-- Retreat PM Session
-- Worship Night
-
-Example sections:
-
-- Full Band
-- Prayer
-- Lord's Supper
-- Ministry Time
-
-Example songs:
-
-- Such An Awesome God
-- I Love You Lord / What A Beautiful Name
-- Draw Me Close To You
-- God Over Everything
-- Refuge
-- Only Jesus
-- Romans 2:4
-
-Example tags:
-
-- Opening
-- Prayer
-- Lord's Supper
-- Response
-- Familiar
-- New Song
-- Acoustic
-- High Energy
-- Reflective
-- Good Friday
-
-Example resources:
-
-- YouTube link
-- Spotify link
-- Google Drive link
-- Chord chart link
-- Lyric document link
-
-### Layout quality bar
-
-Every screen must pass visual QA:
-
-- No text overlap.
-- No clipped typography.
-- No broken borders.
-- No controls spilling outside containers.
-- Long song titles wrap or truncate gracefully.
-- `I Love You Lord / What A Beautiful Name` must fit cleanly.
-- Mobile layouts must fit realistic mobile canvas.
-- Desktop layouts must fit 1920x1080.
-- Primary actions are obvious.
-- Interactive elements look tappable/clickable.
-- Empty states are useful, not decorative.
-- The screen looks like a real product screenshot.
-
-### Recommended direction to explore first
-
-Strongest likely direction: **Planning Desk / Set Builder Hybrid**
-
-Reason:
-
-- Sanbi's most important workflow is building a set, not viewing metrics.
-- A document-like planning surface fits worship planning naturally.
-- A right rail/inspector can support song history, notes, and resources on desktop.
-- Mobile can collapse into a focused linear builder.
-- It avoids generic SaaS dashboards while keeping the product obvious.
-
-## Open questions and risks
-
-- Final copy for event type categories is undecided.
-- Dashboard missing-set prompts need user feedback after V0.
-- Organization slug fallback behavior needs precise routing implementation.
-- Team archive/reactivation flow adds schema and onboarding branching.
-- The shared song search already matches titles and tags and returns matched tags. Carry that behaviour into the V0 search page and show match context.
-- Preserving historical placements after permanent song deletion needs a migration plan for existing sets.
-- Admin-assisted song seeding needs an operational process.
-- Settings scope is meaningful and should be ticketed carefully to avoid ballooning.
+The [design exploration brief](docs/sanbi-design-exploration.md) records the earlier mockup ideas.
