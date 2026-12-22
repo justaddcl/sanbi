@@ -1,7 +1,7 @@
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { createWriteStream } from "node:fs";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import path from "node:path";
 import { createInterface } from "node:readline";
@@ -15,6 +15,7 @@ import {
   getProcessIdentity,
   type ProcessIdentity,
   RUNS_DIRECTORY,
+  writeRunFile,
 } from "./verify/runs";
 
 const FAILURE_EXIT_CODE = 1;
@@ -328,6 +329,7 @@ type ManagedRunOptions = {
     env: NodeJS.ProcessEnv,
     url: URL,
     record: (status: object) => Promise<void>,
+    runDirectory: string,
   ) => Promise<number>;
 };
 
@@ -371,10 +373,7 @@ const managedRun = async (
   };
   const recordRun = (status: object) => {
     record = { ...record, ...status };
-    return writeFile(
-      path.join(output, "run.json"),
-      JSON.stringify(record, null, 2) + "\n",
-    );
+    return writeRunFile(output, record);
   };
   await recordRun({});
   console.log(
@@ -430,6 +429,7 @@ const managedRun = async (
         },
         url,
         recordRun,
+        output,
       ),
       appExited.then(() => {
         throw new Error(
@@ -511,8 +511,8 @@ const main = async () => {
           requestedPort: undefined,
           details,
           deletePrivateOutput: true,
-          work: async (runEnv, url, record) => {
-            await whenReady(runEnv, url, record);
+          work: async (runEnv, url, record, runDirectory) => {
+            await whenReady(runEnv, url, record, runDirectory);
             await interrupted;
             // Stopping a ready app is how this command normally ends.
             signalExitCode = undefined;

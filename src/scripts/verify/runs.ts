@@ -1,6 +1,13 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, rmSync, writeFileSync } from "node:fs";
-import { link, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  link,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
@@ -25,6 +32,8 @@ const verifyRunSchema = z.object({
   dirty: z.boolean(),
   startedAt: z.string(),
   databaseName: z.string(),
+  /** Host and port of the Postgres that holds the database. */
+  databaseServer: z.string().optional(),
   supervisor: processIdentitySchema,
   app: processIdentitySchema.optional(),
   url: z.url().optional(),
@@ -104,12 +113,16 @@ export const findUnfinishedRuns = async (): Promise<VerifyRun[]> => {
   );
 };
 
+/** Replaces run.json in one step, so a kill cannot leave half a record. */
+export const writeRunFile = async (directory: string, record: object) => {
+  const draft = path.join(directory, "run.json.draft");
+  await writeFile(draft, JSON.stringify(record, null, 2) + "\n");
+  await rename(draft, path.join(directory, "run.json"));
+};
+
 export const recordVerifyRun = async (run: VerifyRun, status: object) => {
   const current = await readRunFile(run.directory);
-  await writeFile(
-    path.join(run.directory, "run.json"),
-    JSON.stringify({ ...(current as object), ...status }, null, 2) + "\n",
-  );
+  await writeRunFile(run.directory, { ...(current as object), ...status });
 };
 
 const getBrowserLockFile = (runDirectory: string) =>
@@ -185,12 +198,6 @@ export const closeBrowserAccess = async (runDirectory: string) => {
   while (!(await tryBrowserLock(runDirectory))) {
     const holder = await readBrowserLock(runDirectory);
     if (!isSameProcessRunning(holder)) {
-      const browser = await readProcessFile(
-        getBrowserProcessFile(runDirectory),
-      );
-      if (browser && isSameProcessRunning(browser)) {
-        process.kill(-browser.pid, "SIGKILL");
-      }
       await rm(getBrowserLockFile(runDirectory), { force: true });
       continue;
     }
@@ -204,5 +211,10 @@ export const closeBrowserAccess = async (runDirectory: string) => {
       signalled = true;
     }
     await delay(BROWSER_COMMAND_POLL_INTERVAL_MS);
+  }
+  // Still running only if the command that started it was force-killed.
+  const browser = await readProcessFile(getBrowserProcessFile(runDirectory));
+  if (browser && isSameProcessRunning(browser)) {
+    process.kill(-browser.pid, "SIGKILL");
   }
 };

@@ -158,7 +158,7 @@ export const buildReport = (input: ReportInput) => {
   }
   const allErrors = [...seenIn].map(([error, seen]) => ({
     text: `(${[...seen].join(", ")}) ${error}`,
-    known: findKnownError(error),
+    known: findKnownError(error, feature.slug),
   }));
   const runtimeErrors = allErrors
     .filter(({ known }) => !known)

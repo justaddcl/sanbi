@@ -361,21 +361,61 @@ describe("verify", () => {
     await expectCleanedUp(execution);
   }, 20_000);
 
-  it("stops the browser that a killed command left behind", async () => {
-    const execution = await startVerification();
-    const signIn = run("verify", { SANBI_TEST_HANG_BROWSER: "1" }, ["sign-in"]);
+  /** Force-kills a command while its browser runs, which orphans the browser. */
+  const orphanBrowser = async (command: "start" | "sign-in") => {
+    const { child, finished } = run(
+      "verify",
+      { SANBI_TEST_HANG_BROWSER: "1" },
+      [command],
+    );
     const browserPid = await new Promise<number>((resolve, reject) => {
-      signIn.child.stdout.on("data", (chunk: string) => {
+      child.stdout.on("data", (chunk: string) => {
         const pid = /Browser process (\d+)/.exec(chunk)?.[1];
         if (pid) {
           resolve(Number(pid));
         }
       });
-      signIn.finished.catch(reject);
+      finished.catch(reject);
     });
-    signIn.child.kill("SIGKILL");
-    await once(signIn.child, "exit");
+    child.kill("SIGKILL");
+    await once(child, "exit");
     expect(() => process.kill(browserPid, 0)).not.toThrow();
+    return browserPid;
+  };
+
+  it("stops the browser when start is killed while signing in", async () => {
+    const browserPid = await orphanBrowser("start");
+
+    const stopped = await run("verify", {}, ["stop"]).finished;
+
+    expect(stopped).toMatchObject({ code: 0 });
+    expect(() => process.kill(browserPid, 0)).toThrow("ESRCH");
+    const { runDirectory, record } = await readRun();
+    await expect(readdir(runDirectory)).resolves.not.toContain("private");
+    expect(record.databaseRemoved).toBe(true);
+  }, 20_000);
+
+  it("keeps a crashed run when .env.e2e points to another Postgres", async () => {
+    const execution = await startVerification();
+    execution.child.kill("SIGKILL");
+    await once(execution.child, "exit");
+    const envFile = path.join(directory, ".env.e2e");
+    const original = await readFile(envFile, "utf8");
+    await writeFile(envFile, original.replaceAll(":5432", ":5433"));
+
+    const refused = await run("verify", {}, ["stop"]).finished;
+    expect(refused).toMatchObject({ code: 1 });
+    expect((await readRun()).record.databaseRemoved).toBeUndefined();
+
+    await writeFile(envFile, original);
+    const stopped = await run("verify", {}, ["stop"]).finished;
+    expect(stopped).toMatchObject({ code: 0 });
+    await expectCleanedUp(execution);
+  }, 20_000);
+
+  it("stops the browser that a killed command left behind", async () => {
+    const execution = await startVerification();
+    const browserPid = await orphanBrowser("sign-in");
 
     const stopped = await run("verify", {}, ["stop"]).finished;
 

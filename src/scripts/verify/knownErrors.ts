@@ -3,7 +3,12 @@
  * they do not hide a new error or fail an unrelated change. Match narrowly, and
  * delete the entry with the bug.
  */
-const knownErrors = [
+const knownErrors: {
+  pattern: RegExp;
+  reason: string;
+  /** The only mapped feature with the bug, when the message names no source. */
+  feature?: string;
+}[] = [
   {
     pattern:
       /^console: Query data cannot be undefined\..*\[\["song","getLastPlayInstance"\]/,
@@ -13,6 +18,7 @@ const knownErrors = [
     pattern:
       /^console: `DialogContent` requires a `DialogTitle` for the component/,
     reason: "The Add to a set dialog logs a missing title.",
+    feature: "add-song-to-set",
   },
   {
     pattern:
@@ -21,5 +27,8 @@ const knownErrors = [
   },
 ];
 
-export const findKnownError = (error: string) =>
-  knownErrors.find(({ pattern }) => pattern.test(error));
+export const findKnownError = (error: string, featureSlug: string) =>
+  knownErrors.find(
+    ({ pattern, feature }) =>
+      pattern.test(error) && (!feature || feature === featureSlug),
+  );

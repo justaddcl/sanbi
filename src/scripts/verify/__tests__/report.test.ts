@@ -151,6 +151,21 @@ it("reports a known console error without failing", () => {
   expect(report.knownErrors).toHaveLength(1);
 });
 
+it("excuses a missing dialog title only in the feature known to log it", () => {
+  const journeys = viewportNames.map((viewport) =>
+    createJourney({
+      viewport,
+      runtimeErrors: [
+        "console: `DialogContent` requires a `DialogTitle` for the component",
+      ],
+    }),
+  );
+  const known = { ...feature, slug: "add-song-to-set" };
+
+  expect(createReport({ feature: known, journeys }).result).toBe("VERIFIED");
+  expect(createReport({ journeys }).result).toBe("FAILED");
+});
+
 it("redacts credentials, query strings and account details", () => {
   const email = "person@example.com";
   const secrets = [

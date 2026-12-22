@@ -68,6 +68,7 @@ type VerifyDependencies = {
       env: NodeJS.ProcessEnv,
       url: URL,
       record: (status: object) => Promise<void>,
+      runDirectory: string,
     ) => Promise<void>;
   }) => Promise<number>;
 };
@@ -161,16 +162,25 @@ const openSignedInPage = async (
     SANBI_E2E_AUTH_FILE: env.SANBI_E2E_AUTH_FILE,
   });
   const browser = await chromium.launch();
-  const context = await browser.newContext({
-    ...getViewportOptions(viewport),
-    baseURL: env.PLAYWRIGHT_BASE_URL,
-    storageState: env.SANBI_E2E_AUTH_FILE,
-  });
-  const runtimeErrors = collectRuntimeErrors(context);
-  return { browser, page: await context.newPage(), runtimeErrors };
+  try {
+    const context = await browser.newContext({
+      ...getViewportOptions(viewport),
+      baseURL: env.PLAYWRIGHT_BASE_URL,
+      storageState: env.SANBI_E2E_AUTH_FILE,
+    });
+    const runtimeErrors = collectRuntimeErrors(context);
+    return { browser, page: await context.newPage(), runtimeErrors };
+  } catch (error) {
+    await browser.close();
+    throw error;
+  }
 };
 
-const start = async ({ run, startManagedRun }: VerifyDependencies) => {
+const start = async ({
+  database,
+  run,
+  startManagedRun,
+}: VerifyDependencies) => {
   const [unfinished] = await findUnfinishedRuns();
   if (unfinished) {
     throw new Error(
@@ -180,11 +190,15 @@ const start = async ({ run, startManagedRun }: VerifyDependencies) => {
   return startManagedRun({
     details: {
       kind: VERIFY_RUN_KIND,
+      databaseServer: database.host,
       supervisor: getProcessIdentity(process.pid),
     },
-    whenReady: async (env, url, record) => {
+    whenReady: async (env, url, record, runDirectory) => {
       console.log("Seeding the database and signing in...");
-      if (await run(signInArgs, env)) {
+      const exitCode = await run(signInArgs, env, (pid) =>
+        recordBrowserProcess(runDirectory, pid),
+      );
+      if (exitCode) {
         throw new Error("Could not seed the database and sign in.");
       }
       await record({ url: url.origin });
@@ -236,6 +250,11 @@ const stop = async (
     }
   } else {
     // The supervisor is gone but left something behind, so finish its work.
+    if (target.databaseServer !== database.host) {
+      throw new Error(
+        `Run ${target.id} used Postgres at ${target.databaseServer ?? "an unknown address"}, but .env.e2e now points to ${database.host}. Point it back, then run stop again.`,
+      );
+    }
     await closeBrowserAccess(target.directory);
     if (target.app && isSameProcessRunning(target.app)) {
       process.kill(-target.app.pid, "SIGKILL");
