@@ -30,6 +30,16 @@ See the [Sanbi V0 PRD](PRD_V0.md) for the product scope and acceptance criteria.
 - Cover authorization, missing data, cross-organization access, no-op updates, changed-field writes, validation/normalization, and expected conflict/error mappings.
 - Avoid real database calls in unit tests. Use integration tests only when the database contract itself is what needs coverage.
 
+## Proving Changes
+
+- If a change affects what users can see or do, prove it in the real app with the [`verify-sanbi` skill](.agents/skills/verify-sanbi/SKILL.md) before calling it ready. Do this without waiting to be asked.
+- In the same PR, add or update the [feature map](.agents/skills/verify-sanbi/features/README.md) and journey for what changed. Cover the ways it can go wrong, such as invalid input, cancelling, and missing permission, as well as the main path.
+- For each new or changed check, break the code it covers, confirm that the report says `FAILED`, then restore the code.
+- Also run the checks for other mapped features that the change could affect. A refactor that should not change behavior needs only these existing checks.
+- The change is proved only when the final commit is `VERIFIED` at both sizes. Put the commit, the results, the deliberate break, and anything failed or not verified in the PR's Verification section.
+- Never remove a check, loosen it, or add a known console error to get a clean report. If something cannot be proved, say so and do not call the PR ready.
+- Skip this for changes that cannot affect the running app, such as docs, tests, and CI config.
+
 ## Review Conventions
 
 - When reviewing agent-written code, look for stale mocks, duplicated fixture setup, hidden assumptions about organization membership or active context, unclear names, and helpers/components defined in a file only because it was convenient.
