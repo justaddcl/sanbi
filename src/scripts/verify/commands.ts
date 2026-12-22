@@ -586,8 +586,7 @@ export const runVerifyCommand = async (
           "Give a pull request number and one or more mapped features.",
         );
       }
-      await shareEvidence(pullRequest, [...new Set(features)]);
-      return 0;
+      return (await shareEvidence(pullRequest, [...new Set(features)])) ? 0 : 1;
     }
     case "sign-in": {
       const { run, env } = await requireLiveRun(dependencies);

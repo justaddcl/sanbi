@@ -589,7 +589,8 @@ if (args[0] === "pr" && args[1] === "view") {
   const id = Number(args[1].split("/").at(-1));
   const comment = state.comments.find((candidate) => candidate.id === id);
   if (!comment) throw new Error("No comment " + id);
-  if (method === "${failOn}") {
+  if (method === "${failOn}" && !state.failed) {
+    state.failed = true;
     process.exitCode = 1;
   } else if (method === "DELETE") {
     state.comments = state.comments.filter((candidate) => candidate !== comment);
@@ -714,6 +715,22 @@ fs.writeFileSync(statePath, JSON.stringify(state));
         expect(comments).toEqual(first.comments);
       },
     );
+
+    it("deletes the other temporary comments when one cannot be deleted", async () => {
+      await saveEvidence();
+      await saveEvidence({ slug: otherFeature });
+      const features = [feature, otherFeature];
+      const first = await share({ features });
+
+      const { code, comments } = await share({
+        features,
+        comments: first.comments,
+        failOn: "DELETE",
+      });
+
+      expect(code).toBe(1);
+      expect(comments).toHaveLength(first.comments.length + 1);
+    });
 
     it("ignores a report that was never finished", async () => {
       const evidence = await saveEvidence();

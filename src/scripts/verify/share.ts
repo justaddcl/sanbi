@@ -245,9 +245,20 @@ const getCommentId = (text: string) => /#issuecomment-(\d+)/.exec(text)?.[1];
 const getCommentPath = (id: string) =>
   `repos/{owner}/{repo}/issues/comments/${id}`;
 
+/** Tries every comment, and returns the IDs of any that are still there. */
+const deleteComments = (ids: string[]) =>
+  ids.filter((id) => {
+    try {
+      gh(["api", getCommentPath(id), "--method", "DELETE"]);
+      return false;
+    } catch {
+      return true;
+    }
+  });
+
 /**
  * Puts features' evidence in the pull request's one evidence comment. The first
- * feature is shown open.
+ * feature is shown open. Returns false if a temporary comment was left behind.
  */
 export const shareEvidence = async (
   pullRequest: string,
@@ -322,14 +333,14 @@ export const shareEvidence = async (
     };
   };
 
-  let url: string;
+  let leftBehind: string[] = [];
   try {
     const sections: EvidenceSection[] = [];
     for (const item of evidence) {
       sections.push(await upload(item));
     }
     const target = evidenceId ?? temporaryIds[0]!;
-    url = gh(
+    const url = gh(
       [
         "api",
         getCommentPath(target),
@@ -350,10 +361,14 @@ export const shareEvidence = async (
       },
     ).trim();
     evidenceId = target;
+    console.log(`Evidence: ${url}`);
   } finally {
-    for (const id of temporaryIds.filter((id) => id !== evidenceId)) {
-      gh(["api", getCommentPath(id), "--method", "DELETE"]);
+    leftBehind = deleteComments(temporaryIds.filter((id) => id !== evidenceId));
+    if (leftBehind.length > 0) {
+      console.error(
+        `Could not delete these temporary comments on #${pullRequest}. Delete them by hand: ${leftBehind.map((id) => `#issuecomment-${id}`).join(", ")}`,
+      );
     }
   }
-  console.log(`Evidence: ${url}`);
+  return leftBehind.length === 0;
 };
