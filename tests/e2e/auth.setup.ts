@@ -4,10 +4,9 @@ import { e2eIds } from "@testUtils/e2e/fixtures";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 
-const authFile = path.join(
-  process.cwd(),
-  "playwright/.clerk/chromium-user.json",
-);
+const authFile =
+  process.env.SANBI_E2E_AUTH_FILE ??
+  path.resolve("playwright/.clerk/chromium-user.json");
 
 const hasClerkSessionCookie = async (context: BrowserContext) => {
   const cookies = await context.cookies();
