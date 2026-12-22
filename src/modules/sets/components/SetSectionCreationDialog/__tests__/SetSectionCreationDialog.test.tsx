@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { createSetSectionFixture } from "@testUtils/fixtures/setSections";
 import { createSetSectionTypeFixture } from "@testUtils/fixtures/setSectionTypes";
 import { createUuid } from "@testUtils/generators/createUuid";
@@ -77,4 +83,34 @@ describe("SetSectionCreationDialog", () => {
     });
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
+
+  it.each(["duplicate", "error"])(
+    "keeps the dialog open and preserves the selection after a %s result",
+    async (status) => {
+      mockCreateSetSection.mockResolvedValueOnce({ status });
+      const onOpenChange = jest.fn();
+
+      render(
+        <SetSectionCreationDialog
+          open
+          onOpenChange={onOpenChange}
+          setId={createUuid()}
+          organizationId={createUuid()}
+          existingSetSections={[]}
+        />,
+      );
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Select section type" }),
+      );
+      const submit = screen.getByRole("button", { name: "Add section to set" });
+      await act(async () => {
+        fireEvent.click(submit);
+      });
+
+      expect(mockCreateSetSection).toHaveBeenCalledTimes(1);
+      expect(onOpenChange).not.toHaveBeenCalled();
+      expect(submit).toBeEnabled();
+    },
+  );
 });
