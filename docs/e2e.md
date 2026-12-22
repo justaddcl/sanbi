@@ -49,6 +49,10 @@ Each managed run retains its report, Next log and `run.json` under `.e2e-runs/<i
 
 If the runner reports a failed database drop, or it was force-killed before cleanup, wait for Postgres to be available and confirm the run has stopped. Drop only the disposable database named in that run's `run.json`. A passing Playwright report can still accompany a failed cleanup, so check the runner's exit code.
 
+## Verify a feature in the real app
+
+`pnpm verify:sanbi start` uses the same database, seed and sign-in setup as the suite, but keeps the app open. `pnpm verify:sanbi check <feature>` then drives a feature at desktop and 390 px mobile sizes and writes a report with screenshots. The [verify-sanbi skill](../.agents/skills/verify-sanbi/SKILL.md) has the full instructions. It proves a change while you work and is not part of CI.
+
 ## Reuse an app for debugging
 
 For this path, create the disposable database named in `.env.e2e` and use the same worktree for all commands.

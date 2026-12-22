@@ -43,6 +43,7 @@
     "test:e2e:ci": "playwright test",
     "test:e2e:reuse": "tsx ./src/scripts/e2e.ts reuse",
     "test:watch": "jest --watch",
+    "verify:sanbi": "tsx ./src/scripts/e2e.ts verify",
     "lint": "eslint . && tsc --noEmit --project tsconfig.json",
     "type-check": "tsc --noEmit --project tsconfig.json",
     "test:jest": "jest"

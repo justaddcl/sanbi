@@ -9,6 +9,9 @@ await import("./src/env.js");
 
 /** @type {import("next").NextConfig} */
 const coreConfig = {
+  // Without this, a lockfile in a parent directory makes Turbopack pick the
+  // wrong root, and pages never finish compiling.
+  turbopack: { root: import.meta.dirname },
   transpilePackages: [
     "@faker-js/faker",
     "copy-anything",

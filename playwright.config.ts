@@ -51,7 +51,7 @@ export default defineConfig({
   },
   webServer: shouldStartWebServer
     ? {
-        command: `SANBI_E2E=1 pnpm exec next dev --port ${e2ePort}`,
+        command: `SANBI_E2E=1 NEXT_PUBLIC_SANBI_E2E=1 pnpm exec next dev --port ${e2ePort}`,
         url: webServerURL,
         reuseExistingServer: false,
         timeout: 120_000,
