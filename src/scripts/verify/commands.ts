@@ -389,7 +389,12 @@ const doctor = async (dependencies: VerifyDependencies) => {
 const look = async (args: string[], dependencies: VerifyDependencies) => {
   const { selected, positional } = parseViewports(args);
   const [target] = positional;
-  if (!target?.startsWith("/") || target.startsWith("//")) {
+  // Resolved as a browser would, because "//host" and "/\host" leave the app.
+  const appOrigin = "http://localhost";
+  if (
+    !target?.startsWith("/") ||
+    URL.parse(target, appOrigin)?.origin !== appOrigin
+  ) {
     throw new Error("Give a path in the app, such as /<organization id>.");
   }
   const { run, env } = await requireLiveRun(dependencies);

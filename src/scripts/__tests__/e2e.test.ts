@@ -424,6 +424,18 @@ describe("verify", () => {
     await expectCleanedUp(execution);
   }, 20_000);
 
+  it.each(["//example.com", "/\\example.com"])(
+    "refuses to look at %s, which is outside the app",
+    async (target) => {
+      const refused = await run("verify", {}, ["look", target]).finished;
+
+      expect(refused).toMatchObject({
+        code: 1,
+        output: expect.stringContaining("Give a path in the app") as string,
+      });
+    },
+  );
+
   it("finishes the cleanup after the runner is killed", async () => {
     const execution = await startVerification();
     execution.child.kill("SIGKILL");
