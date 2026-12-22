@@ -15,9 +15,12 @@ import {
   viewports,
 } from "./report";
 import {
+  closeBrowserAccess,
   findUnfinishedRuns,
   getProcessIdentity,
+  holdBrowserLock,
   isSameProcessRunning,
+  needsCleanup,
   readVerifyRun,
   recordVerifyRun,
   VERIFY_RUN_KIND,
@@ -145,9 +148,12 @@ const openSignedInPage = async (
   const { chromium } = await import("@playwright/test");
   const { collectRuntimeErrors, getViewportOptions } =
     await import("./browser");
+  // Redaction reads these to know which values to remove.
   Object.assign(process.env, {
+    CLERK_SECRET_KEY: env.CLERK_SECRET_KEY,
     E2E_CLERK_USER_EMAIL: env.E2E_CLERK_USER_EMAIL,
     E2E_CLERK_USER_ID: env.E2E_CLERK_USER_ID,
+    SANBI_E2E_AUTH_FILE: env.SANBI_E2E_AUTH_FILE,
   });
   const browser = await chromium.launch();
   const context = await browser.newContext({
@@ -205,7 +211,7 @@ const stop = async (
     );
   }
   const [target] = targets;
-  if (!target || target.finishedAt) {
+  if (!target || !needsCleanup(target)) {
     console.log("Nothing to stop.");
     return 0;
   }
@@ -218,13 +224,14 @@ const stop = async (
       await delay(STOP_POLL_INTERVAL_MS);
       current = await readVerifyRun(target.id);
     }
-    if (!current?.finishedAt || current.databaseRemoved === false) {
+    if (!current || needsCleanup(current)) {
       throw new Error(
-        `Run ${target.id} did not clean up fully. Its database is ${target.databaseName}.`,
+        `Run ${target.id} did not clean up fully. Check that Postgres is running, then run stop again. Its database is ${target.databaseName}.`,
       );
     }
   } else {
-    // The supervisor was killed before it could clean up, so finish its work.
+    // The supervisor is gone but left something behind, so finish its work.
+    await closeBrowserAccess(target.directory);
     if (target.app && isSameProcessRunning(target.app)) {
       process.kill(-target.app.pid, "SIGKILL");
     }
@@ -258,6 +265,7 @@ const stop = async (
     await recordVerifyRun(target, {
       finishedAt: new Date().toISOString(),
       databaseRemoved: true,
+      privateOutputRemains: false,
       recoveredByStop: true,
     });
   }
@@ -417,82 +425,53 @@ const readJourneyResults = async (directory: string) => {
   );
 };
 
-/** Each journey reseeds the database, so two checks would break each other. */
-const withCheckLock = async <T>(run: VerifyRun, action: () => Promise<T>) => {
-  const lockFile = path.join(run.directory, "private", "check.lock");
-  const write = () =>
-    writeFile(lockFile, JSON.stringify(getProcessIdentity(process.pid)), {
-      flag: "wx",
-    });
-  try {
-    await write();
-  } catch {
-    const holder = JSON.parse(await readFile(lockFile, "utf8")) as Parameters<
-      typeof isSameProcessRunning
-    >[0];
-    if (isSameProcessRunning(holder)) {
-      throw new Error(
-        "Another check is using this app. Wait for it to finish.",
-      );
-    }
-    await rm(lockFile);
-    await write();
-  }
-  try {
-    return await action();
-  } finally {
-    await rm(lockFile, { force: true });
-  }
-};
-
 const check = async (args: string[], dependencies: VerifyDependencies) => {
   const { selected, positional } = parseViewports(args);
   const feature = await readFeature(positional[0] ?? "");
   const { run, url, env } = await requireLiveRun(dependencies);
-  return withCheckLock(run, async () => {
-    const directory = await createEvidenceDirectory(run, feature.slug);
-    const results = path.join(directory, "results");
-    const exitCode = await dependencies.run(
-      [
-        "playwright",
-        "test",
-        `--config=${SKILL_DIRECTORY}/playwright.config.ts`,
-        ...selected.map((viewport) => `--project=${viewport}`),
-        `/${feature.slug}.journey.ts`,
-      ],
-      { ...env, SANBI_VERIFY_EVIDENCE_DIR: directory },
-    );
-    const dirty = !!execFileSync("git", ["status", "--porcelain"], {
-      encoding: "utf8",
-    }).trim();
-    const report = buildReport({
-      feature,
-      driven: selected,
-      journeys: await readJourneyResults(results),
-      runnerPassed: exitCode === 0,
-      context: {
-        Checked: new Date().toISOString(),
-        Commit: `${getCommit()}${dirty ? " with uncommitted changes" : ""}`,
-        App: `${url.origin}, run ${run.id}`,
-        Viewports: selected
-          .map(
-            (viewport) =>
-              `${viewport} ${viewports[viewport].width}x${viewports[viewport].height}`,
-          )
-          .join(", "),
-      },
-    });
-    const { markdown, ...summary } = report;
-    await writeFile(path.join(directory, "report.md"), markdown);
-    await writeFile(
-      path.join(directory, "report.json"),
-      JSON.stringify(summary, null, 2) + "\n",
-    );
-    console.log(
-      `\n${markdown}\nReport: ${path.relative(process.cwd(), path.join(directory, "report.md"))}`,
-    );
-    return report.result === "VERIFIED" ? 0 : 1;
+  await holdBrowserLock(run.directory);
+  const directory = await createEvidenceDirectory(run, feature.slug);
+  const results = path.join(directory, "results");
+  const exitCode = await dependencies.run(
+    [
+      "playwright",
+      "test",
+      `--config=${SKILL_DIRECTORY}/playwright.config.ts`,
+      ...selected.map((viewport) => `--project=${viewport}`),
+      `/${feature.slug}.journey.ts`,
+    ],
+    { ...env, SANBI_VERIFY_EVIDENCE_DIR: directory },
+  );
+  const dirty = !!execFileSync("git", ["status", "--porcelain"], {
+    encoding: "utf8",
+  }).trim();
+  const report = buildReport({
+    feature,
+    driven: selected,
+    journeys: await readJourneyResults(results),
+    runnerPassed: exitCode === 0,
+    context: {
+      Checked: new Date().toISOString(),
+      Commit: `${getCommit()}${dirty ? " with uncommitted changes" : ""}`,
+      App: `${url.origin}, run ${run.id}`,
+      Viewports: selected
+        .map(
+          (viewport) =>
+            `${viewport} ${viewports[viewport].width}x${viewports[viewport].height}`,
+        )
+        .join(", "),
+    },
   });
+  const { markdown, ...summary } = report;
+  await writeFile(path.join(directory, "report.md"), markdown);
+  await writeFile(
+    path.join(directory, "report.json"),
+    JSON.stringify(summary, null, 2) + "\n",
+  );
+  console.log(
+    `\n${markdown}\nReport: ${path.relative(process.cwd(), path.join(directory, "report.md"))}`,
+  );
+  return report.result === "VERIFIED" ? 0 : 1;
 };
 
 export const runVerifyCommand = async (
@@ -509,7 +488,8 @@ export const runVerifyCommand = async (
     case "check":
       return check(args, dependencies);
     case "sign-in": {
-      const { env } = await requireLiveRun(dependencies);
+      const { run, env } = await requireLiveRun(dependencies);
+      await holdBrowserLock(run.directory);
       // Without --no-deps this would also reseed the database.
       return dependencies.run([...signInArgs, "--no-deps"], env);
     }

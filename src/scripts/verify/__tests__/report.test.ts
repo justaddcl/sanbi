@@ -29,7 +29,11 @@ const createJourney = (
   viewport: "desktop",
   journey: "example journey",
   passed: true,
-  checks: feature.checks.map(({ id }) => ({ id, passed: true, evidence: [] })),
+  checks: feature.checks.map(({ id }) => ({
+    id,
+    passed: true,
+    evidence: [`${id}.png`, `${id}.aria.txt`],
+  })),
   runtimeErrors: [],
   ...overrides,
 });
@@ -112,6 +116,19 @@ it.each([
   });
 
   expect(report.result).toBe("FAILED");
+});
+
+it("does not credit a check that saved no evidence", () => {
+  const [first, ...others] = createJourney().checks;
+  const report = createReport({
+    journeys: [
+      createJourney({ checks: [{ ...first!, evidence: [] }, ...others] }),
+      createJourney({ viewport: "mobile" }),
+    ],
+  });
+
+  expect(report.result).toBe("INCOMPLETE");
+  expect(getStatuses(report)[0]).toEqual(["desktop", "first", "not verified"]);
 });
 
 it("fails when Playwright failed without recording why", () => {

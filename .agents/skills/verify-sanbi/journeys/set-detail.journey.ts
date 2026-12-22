@@ -2,7 +2,7 @@ import { e2eData, e2eIds } from "@testUtils/e2e/fixtures";
 
 import { formatDate } from "@lib/date";
 
-import { getSectionCard, paths } from "./app";
+import { getSectionCard, getSongKey, paths } from "./app";
 import { expect, test } from "./proof";
 
 const setHeading = formatDate(e2eData.set.date, { month: "long" });
@@ -40,7 +40,7 @@ test("set detail shows the whole set", async ({ page, proof }) => {
       e2eData.sectionTypes.fullBand,
     ).getByTestId("song-content");
     await expect(firstSong).toContainText("1.");
-    await expect(firstSong).toContainText("G");
+    await expect(getSongKey(firstSong, "G")).toBeVisible();
     await expect(firstSong).toContainText(e2eData.songs.first.name);
     await expect(firstSong).toContainText(e2eData.songs.first.setNotes);
     const secondSong = getSectionCard(

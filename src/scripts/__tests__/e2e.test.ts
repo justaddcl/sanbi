@@ -140,8 +140,12 @@ beforeEach(async () => {
       import { appendFileSync } from "node:fs";
       import { join } from "node:path";
       process.chdir(process.env.SANBI_TEST_DIRECTORY);
-      globalThis.recordDbOperation = (operation) =>
+      globalThis.recordDbOperation = (operation) => {
+        if (process.env.SANBI_TEST_FAIL_DROP && operation.startsWith("DROP")) {
+          throw new Error("drop failed");
+        }
         appendFileSync(join(process.cwd(), "database.log"), operation + "\\n");
+      };
       const mock = 'data:text/javascript,' + encodeURIComponent(
         'export default () => Object.assign(' +
         '(strings, ...values) => Array.isArray(strings)' +
@@ -287,8 +291,8 @@ describe("verify", () => {
     return { id, runDirectory, record };
   };
 
-  const startVerification = async () => {
-    const execution = run("verify", {}, ["start"]);
+  const startVerification = async (env: Partial<NodeJS.ProcessEnv> = {}) => {
+    const execution = run("verify", env, ["start"]);
     await new Promise<void>((resolve, reject) => {
       execution.child.stdout.on("data", (chunk: string) => {
         if (chunk.includes("Ready:")) {
@@ -338,6 +342,18 @@ describe("verify", () => {
 
     expect(stopped).toMatchObject({ code: 0 });
     await expect(execution.finished).resolves.toMatchObject({ code: 0 });
+    await expectCleanedUp(execution);
+  }, 20_000);
+
+  it("drops the database on a second stop when the first drop fails", async () => {
+    const execution = await startVerification({ SANBI_TEST_FAIL_DROP: "1" });
+
+    const failed = await run("verify", {}, ["stop"]).finished;
+    expect(failed).toMatchObject({ code: 1 });
+    await expect(execution.finished).resolves.toMatchObject({ code: 1 });
+
+    const retried = await run("verify", {}, ["stop"]).finished;
+    expect(retried).toMatchObject({ code: 0 });
     await expectCleanedUp(execution);
   }, 20_000);
 

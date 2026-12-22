@@ -107,6 +107,19 @@ const getOutcome = (
     return { ...base, evidence, status: "failed", detail: failure.error };
   }
   if (attempts.length > 0) {
+    const hasProof = attempts.every((attempt) =>
+      [".png", ".aria.txt"].every((extension) =>
+        attempt.evidence.some((file) => file.endsWith(extension)),
+      ),
+    );
+    if (!hasProof) {
+      return {
+        ...base,
+        evidence,
+        status: "not verified",
+        detail: "Passed, but is missing a screenshot or ARIA snapshot",
+      };
+    }
     return { ...base, evidence, status: "verified" };
   }
   return {

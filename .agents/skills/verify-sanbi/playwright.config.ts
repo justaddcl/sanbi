@@ -5,6 +5,7 @@ import { getViewportOptions } from "../../../src/scripts/verify/browser";
 import { viewportNames } from "../../../src/scripts/verify/report";
 
 const {
+  DATABASE_URL,
   PLAYWRIGHT_BASE_URL,
   SANBI_E2E,
   SANBI_E2E_AUTH_FILE,
@@ -12,9 +13,18 @@ const {
   SANBI_VERIFY_EVIDENCE_DIR,
 } = process.env;
 
-// Journeys truncate the database they are pointed at, so only the command that
-// checked the target may run them.
+// Journeys truncate the database they are pointed at, so it must be the local
+// one that was created for the run whose private directory is in use.
+const database = URL.parse(DATABASE_URL ?? "");
+const runId = path.basename(path.dirname(SANBI_E2E_OUTPUT_DIR ?? ""));
 if (
+  !database ||
+  !["postgres:", "postgresql:"].includes(database.protocol) ||
+  // Query parameters can override the database in the path.
+  database.search ||
+  !["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) ||
+  !/^[a-f0-9]{32}$/.test(runId) ||
+  database.pathname !== `/sanbi_e2e_${runId}` ||
   SANBI_E2E !== "1" ||
   !PLAYWRIGHT_BASE_URL ||
   !SANBI_E2E_OUTPUT_DIR ||

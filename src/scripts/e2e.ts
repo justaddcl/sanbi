@@ -11,6 +11,7 @@ import postgres from "postgres";
 
 import { runVerifyCommand } from "./verify/commands";
 import {
+  closeBrowserAccess,
   getProcessIdentity,
   type ProcessIdentity,
   RUNS_DIRECTORY,
@@ -432,7 +433,14 @@ const managedRun = async (
   } finally {
     await stopChildren();
     if (deletePrivateOutput) {
-      await rm(browserOutput, { recursive: true, force: true });
+      try {
+        await closeBrowserAccess(output);
+        await rm(browserOutput, { recursive: true, force: true });
+      } catch (error) {
+        exitCode = FAILURE_EXIT_CODE;
+        await recordRun({ privateOutputRemains: true });
+        console.error(error instanceof Error ? error.message : error);
+      }
     }
     try {
       if (created) {

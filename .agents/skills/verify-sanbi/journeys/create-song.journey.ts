@@ -4,7 +4,7 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@server/db";
 import { songs } from "@server/db/schema";
 
-import { openNewSongForm, paths, searchFor } from "./app";
+import { getSongKey, openNewSongForm, paths, searchFor } from "./app";
 import { expect, test } from "./proof";
 
 const songName = "Verify Morning Hymn";
@@ -49,7 +49,9 @@ test("a song can be created", async ({ page, proof }) => {
     });
     await expect(page.getByRole("heading", { name: songName })).toBeVisible();
     await expect(page.getByRole("button", { name: songNotes })).toBeVisible();
-    await expect(page.getByRole("definition").first()).toContainText("D");
+    await expect(
+      getSongKey(page.getByRole("definition").first(), "D"),
+    ).toBeVisible();
     await expect(dialog).toBeHidden();
   });
 

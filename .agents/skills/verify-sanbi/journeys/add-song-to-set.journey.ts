@@ -5,7 +5,7 @@ import { formatFriendlyDate } from "@lib/date";
 import { db } from "@server/db";
 import { sets, setSections, setSectionSongs } from "@server/db/schema";
 
-import { getSectionCard, paths, pickSong, searchFor } from "./app";
+import { getSectionCard, getSongKey, paths, pickSong, searchFor } from "./app";
 import { expect, type Page, test } from "./proof";
 
 const song = {
@@ -35,7 +35,7 @@ const expectSongInSection = async (
     .getByTestId("song-content")
     .filter({ hasText: song.name });
   await expect(row).toBeVisible();
-  await expect(row).toContainText(key);
+  await expect(getSongKey(row, key)).toBeVisible();
   await expect(row).toContainText(songNotes);
 };
 

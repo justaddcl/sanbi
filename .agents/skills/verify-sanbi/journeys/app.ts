@@ -15,6 +15,13 @@ export const getSectionCard = (page: Page, sectionName: string) =>
     .getByTestId("set-section-card")
     .filter({ has: page.getByRole("heading", { name: sectionName }) });
 
+/**
+ * Finds a key by its whole text. The letter alone is also in song names, and
+ * a sharp or flat sign is a separate element beside it.
+ */
+export const getSongKey = (root: Locator, key: string) =>
+  root.getByRole("paragraph").filter({ hasText: new RegExp(`^${key}$`) });
+
 /** Below 1025px the New button lives in the mobile navigation sheet. */
 export const openNewSongForm = async (page: Page, isMobile: boolean) => {
   if (isMobile) {

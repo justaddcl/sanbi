@@ -1,11 +1,15 @@
 import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
-import { readdir, readFile, writeFile } from "node:fs/promises";
+import { existsSync, rmSync } from "node:fs";
+import { link, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
 
 export const RUNS_DIRECTORY = ".e2e-runs";
 export const VERIFY_RUN_KIND = "verify";
+
+const BROWSER_COMMAND_STOP_TIMEOUT_MS = 10_000;
+const BROWSER_COMMAND_POLL_INTERVAL_MS = 100;
 
 const processIdentitySchema = z.object({
   pid: z.number().int().positive(),
@@ -25,7 +29,9 @@ const verifyRunSchema = z.object({
   app: processIdentitySchema.optional(),
   url: z.url().optional(),
   finishedAt: z.string().optional(),
+  created: z.boolean().optional(),
   databaseRemoved: z.boolean().optional(),
+  privateOutputRemains: z.boolean().optional(),
 });
 
 export type VerifyRun = z.infer<typeof verifyRunSchema> & {
@@ -79,6 +85,12 @@ export const readVerifyRun = async (
   return { ...run.data, id, directory };
 };
 
+/** True until the app, its database and its sign-in are all gone. */
+export const needsCleanup = (run: VerifyRun) =>
+  !run.finishedAt ||
+  run.privateOutputRemains === true ||
+  (run.created === true && !run.databaseRemoved);
+
 /** Verification runs in this worktree that have not been cleaned up. */
 export const findUnfinishedRuns = async (): Promise<VerifyRun[]> => {
   if (!existsSync(RUNS_DIRECTORY)) {
@@ -88,7 +100,7 @@ export const findUnfinishedRuns = async (): Promise<VerifyRun[]> => {
     (await readdir(RUNS_DIRECTORY)).map(readVerifyRun),
   );
   return runs.filter(
-    (run): run is VerifyRun => run !== undefined && !run.finishedAt,
+    (run): run is VerifyRun => run !== undefined && needsCleanup(run),
   );
 };
 
@@ -98,4 +110,78 @@ export const recordVerifyRun = async (run: VerifyRun, status: object) => {
     path.join(run.directory, "run.json"),
     JSON.stringify({ ...(current as object), ...status }, null, 2) + "\n",
   );
+};
+
+const getBrowserLockFile = (runDirectory: string) =>
+  path.join(runDirectory, "browser.lock");
+
+/** Creates the lock with its content in one step, or returns false. */
+const tryBrowserLock = async (runDirectory: string) => {
+  const draft = path.join(runDirectory, `browser.lock.${process.pid}`);
+  await writeFile(draft, JSON.stringify(getProcessIdentity(process.pid)));
+  try {
+    await link(draft, getBrowserLockFile(runDirectory));
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") {
+      return false;
+    }
+    throw error;
+  } finally {
+    await rm(draft, { force: true });
+  }
+};
+
+const readBrowserLock = async (runDirectory: string) => {
+  try {
+    return processIdentitySchema.parse(
+      JSON.parse(await readFile(getBrowserLockFile(runDirectory), "utf8")),
+    );
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * Lets one command at a time write browser output for a run. Journeys also
+ * reset the database, so two at once would break each other. The lock lasts
+ * until this process exits, which is after its Playwright children have.
+ */
+export const holdBrowserLock = async (runDirectory: string) => {
+  if (!(await tryBrowserLock(runDirectory))) {
+    throw new Error(
+      isSameProcessRunning(await readBrowserLock(runDirectory))
+        ? "Another check is using this app. Wait for it to finish."
+        : "An earlier check was killed, or this app is stopping. Run pnpm verify:sanbi stop, then start again.",
+    );
+  }
+  process.once("exit", () => {
+    rmSync(getBrowserLockFile(runDirectory), { force: true });
+  });
+};
+
+/**
+ * Stops any check or sign-in that is using the run, then takes its lock for
+ * good, so that nothing can write session files after they are deleted.
+ */
+export const closeBrowserAccess = async (runDirectory: string) => {
+  const deadline = Date.now() + BROWSER_COMMAND_STOP_TIMEOUT_MS;
+  let signalled = false;
+  while (!(await tryBrowserLock(runDirectory))) {
+    const holder = await readBrowserLock(runDirectory);
+    if (!isSameProcessRunning(holder)) {
+      await rm(getBrowserLockFile(runDirectory), { force: true });
+      continue;
+    }
+    if (Date.now() > deadline) {
+      throw new Error(
+        `Process ${holder?.pid} is still using this run, so its sign-in was kept. Run pnpm verify:sanbi stop again.`,
+      );
+    }
+    if (holder && !signalled) {
+      process.kill(holder.pid, "SIGTERM");
+      signalled = true;
+    }
+    await delay(BROWSER_COMMAND_POLL_INTERVAL_MS);
+  }
 };
