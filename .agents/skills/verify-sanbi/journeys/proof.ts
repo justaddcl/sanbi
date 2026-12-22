@@ -71,6 +71,10 @@ export const test = base.extend<{ proof: Proof }>({
     async ({ context, page }, use, testInfo) => {
       await mkdir(path.join(evidenceDirectory, "results"), { recursive: true });
       await seedE2eDatabase();
+      // The saved session token lasts about a minute. If it expired between a
+      // page and its API calls they would return 401, so make Clerk issue a
+      // new one on the first page.
+      await context.clearCookies({ name: /^__session/ });
       const viewport = journeyResultSchema.shape.viewport.parse(
         testInfo.project.name,
       );
