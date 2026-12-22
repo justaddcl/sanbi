@@ -42,7 +42,6 @@ export const AddSongToSetDialogHeader: React.FC<
             </Button>
           )}
           <DialogTitle
-            id="modal-title"
             className={cn("text-lg font-semibold", {
               "ml-3":
                 step === AddSongToSetDialogStep.SELECT_SET &&
