@@ -481,38 +481,47 @@ if (process.argv[2] === "rev-parse") {
   }, 20_000);
 
   describe("share", () => {
+    type Comment = { id: number; body: string; viewerDidAuthor: boolean };
+
     const commit = "a".repeat(40);
+    const newerCommit = "d".repeat(40);
     const feature = "create-song";
-    const screen = `desktop/${feature}-1-result`;
+    const otherFeature = "set-detail";
+    const title = "Create a song";
     const recording = "recordings/desktop-1.webm";
+    const getScreen = (slug: string) => `desktop/${slug}-1-result`;
 
     const saveEvidence = async ({
+      slug = feature,
+      checkedCommit = commit,
+      checkedAt = "2026-01-01T00:00:00.000Z",
       dirty = false,
       structure = "- heading",
       showedPrivateText = false,
       recordingFile = recording,
       failure = undefined as string | undefined,
     } = {}) => {
+      const screen = getScreen(slug);
       const evidence = path.join(
         directory,
         ".e2e-runs",
         "b".repeat(32),
         "evidence",
-        `2026-01-01T00-00-00-000Z-${feature}`,
+        `${checkedAt.replace(/[:.]/g, "-")}-${slug}`,
       );
       await mkdir(path.join(evidence, "desktop"), { recursive: true });
       await writeFile(path.join(evidence, `${screen}.aria.txt`), structure);
       await writeFile(
         path.join(evidence, "report.json"),
         JSON.stringify({
-          title: "Create a song",
-          commit,
+          title: slug === feature ? title : slug,
+          commit: checkedCommit,
           dirty,
-          checkedAt: "2026-01-01T00:00:00.000Z",
-          result: "VERIFIED",
+          checkedAt,
+          result: failure ? "FAILED" : "VERIFIED",
           outcomes: [
             {
-              id: feature,
+              id: slug,
               description: "saves the song.",
               viewport: "desktop",
               status: failure ? "failed" : "verified",
@@ -531,44 +540,196 @@ if (process.argv[2] === "rev-parse") {
       return evidence;
     };
 
-    /** Shares through a stand-in for gh, and returns what it was asked to post. */
-    const share = async (pullRequestCommit = commit) => {
-      const log = path.join(directory, "gh.log");
+    /**
+     * Shares through a stand-in for gh that keeps the pull request's comments,
+     * and returns those comments and the files it was asked to upload.
+     */
+    const share = async ({
+      features = [feature],
+      pullRequestCommit = commit,
+      comments = [] as Comment[],
+      failOn = "",
+    } = {}) => {
+      const statePath = path.join(directory, "gh.json");
+      await writeFile(
+        statePath,
+        JSON.stringify({
+          comments,
+          uploaded: [],
+          nextId: Math.max(99, ...comments.map(({ id }) => id)) + 1,
+        }),
+      );
       await writeFile(
         path.join(directory, "bin", "gh"),
         `#!/usr/bin/env node
+const fs = require("node:fs");
 const args = process.argv.slice(2);
-if (args[1] === "view") {
-  console.log("${pullRequestCommit}");
+const statePath = ${JSON.stringify(statePath)};
+const state = JSON.parse(fs.readFileSync(statePath, "utf8"));
+const getUrl = (id) => "https://github.test/pull/12#issuecomment-" + id;
+const after = (flag) => args.filter((_, i) => args[i - 1] === flag);
+const method = after("--method")[0] ?? "GET";
+if (args[0] === "pr" && args[1] === "view") {
+  console.log(JSON.stringify({
+    headRefOid: "${pullRequestCommit}",
+    comments: state.comments.map(({ id, ...rest }) => ({ ...rest, url: getUrl(id) })),
+  }));
+} else if (args[0] === "pr" && args[1] === "comment") {
+  const id = state.nextId++;
+  const files = after("--attach");
+  let body = fs.readFileSync(after("--body-file")[0], "utf8");
+  for (const file of files) {
+    body = body.replaceAll("(" + file + ")", "(https://uploads.test/" + id + "/" + file + ")");
+  }
+  state.uploaded.push(...files);
+  state.comments.push({ id, body, viewerDidAuthor: true });
+  console.log(getUrl(id));
+  if ("${failOn}" === "upload") process.exitCode = 1;
 } else {
-  require("node:fs").writeFileSync(${JSON.stringify(log)}, JSON.stringify(args));
+  const id = Number(args[1].split("/").at(-1));
+  const comment = state.comments.find((candidate) => candidate.id === id);
+  if (!comment) throw new Error("No comment " + id);
+  if (method === "${failOn}" && !state.failed) {
+    state.failed = true;
+    process.exitCode = 1;
+  } else if (method === "DELETE") {
+    state.comments = state.comments.filter((candidate) => candidate !== comment);
+  } else if (method === "PATCH") {
+    comment.body = JSON.parse(fs.readFileSync(0, "utf8")).body;
+    console.log(getUrl(id));
+  } else {
+    console.log(comment.body);
+  }
 }
+fs.writeFileSync(statePath, JSON.stringify(state));
 `,
         { mode: 0o700 },
       );
-      const { code } = await run("verify", {}, ["share", "12", feature])
+      const { code } = await run("verify", {}, ["share", "12", ...features])
         .finished;
-      const posted = await readFile(log, "utf8").catch(() => undefined);
-      return {
-        code,
-        posted: posted ? (JSON.parse(posted) as string[]) : undefined,
+      const state = JSON.parse(await readFile(statePath, "utf8")) as {
+        comments: Comment[];
+        uploaded: string[];
       };
+      return { code, comments: state.comments, uploaded: state.uploaded };
     };
 
     it("uploads only screenshots and recordings", async () => {
-      const evidence = await saveEvidence();
+      await saveEvidence();
 
-      const { code, posted } = await share();
+      const { code, comments, uploaded } = await share();
 
       expect(code).toBe(0);
-      expect(posted?.filter((_, i) => posted[i - 1] === "--attach")).toEqual([
-        recording,
-        `${screen}.png`,
+      expect(uploaded).toEqual([recording, `${getScreen(feature)}.png`]);
+      expect(comments).toHaveLength(1);
+      expect(comments[0]?.body).toContain(
+        `https://uploads.test/100/${recording}`,
+      );
+      expect(comments[0]?.body).toContain(commit);
+    });
+
+    it("updates the same comment for a newer commit and keeps the history", async () => {
+      await saveEvidence();
+      const discussion = { id: 1, body: "Looks good", viewerDidAuthor: true };
+      const first = await share({ comments: [discussion] });
+      await saveEvidence({
+        checkedCommit: newerCommit,
+        checkedAt: "2026-01-02T00:00:00.000Z",
+      });
+
+      const { code, comments } = await share({
+        pullRequestCommit: newerCommit,
+        comments: first.comments,
+      });
+
+      expect(code).toBe(0);
+      expect(comments.map(({ id }) => id)).toEqual(
+        first.comments.map(({ id }) => id),
+      );
+      expect(comments[0]).toEqual(discussion);
+      const [evidence = "", history = ""] =
+        comments[1]?.body.split("<summary>History</summary>") ?? [];
+      expect(evidence).toContain(newerCommit);
+      expect(evidence).not.toContain(commit);
+      expect(history.indexOf(newerCommit)).toBeLessThan(
+        history.indexOf(commit),
+      );
+      expect(history).toContain(commit);
+    });
+
+    it("shares several features in one comment with the first open", async () => {
+      await saveEvidence();
+      await saveEvidence({ slug: otherFeature });
+
+      const { code, comments } = await share({
+        features: [feature, otherFeature],
+      });
+
+      expect(code).toBe(0);
+      expect(comments).toHaveLength(1);
+      const body = comments[0]?.body ?? "";
+      expect(body).toContain(`<details open>\n<summary><b>${title}</b>`);
+      expect(body).toContain(`<details>\n<summary><b>${otherFeature}</b>`);
+    });
+
+    it("keeps a feature that was not shared again and marks its commit as earlier", async () => {
+      await saveEvidence({ slug: otherFeature });
+      const first = await share({ features: [otherFeature] });
+      await saveEvidence({ checkedCommit: newerCommit });
+
+      const { comments } = await share({
+        pullRequestCommit: newerCommit,
+        comments: first.comments,
+      });
+
+      expect(comments).toHaveLength(1);
+      expect(comments[0]?.body).toContain(getScreen(otherFeature));
+      expect(comments[0]?.body.match(/^\| .*earlier commit.*$/gm)).toEqual([
+        expect.stringContaining(otherFeature),
       ]);
-      const comment = await readFile(path.join(evidence, "comment.md"), "utf8");
-      expect(comment).toContain(`(${recording})`);
-      expect(comment).toContain(`(${screen}.png)`);
-      expect(comment).toContain(commit);
+    });
+
+    it("never edits evidence that someone else posted", async () => {
+      await saveEvidence();
+      const { comments: own } = await share();
+      const copied = { ...own[0]!, id: 1, viewerDidAuthor: false };
+
+      const { comments } = await share({ comments: [copied] });
+
+      expect(comments).toHaveLength(2);
+      expect(comments[0]).toEqual(copied);
+    });
+
+    it.each(["upload", "PATCH"])(
+      "leaves the pull request as it was when the %s fails",
+      async (failOn) => {
+        await saveEvidence();
+        const first = await share();
+
+        const { code, comments } = await share({
+          comments: first.comments,
+          failOn,
+        });
+
+        expect(code).toBe(1);
+        expect(comments).toEqual(first.comments);
+      },
+    );
+
+    it("deletes the other temporary comments when one cannot be deleted", async () => {
+      await saveEvidence();
+      await saveEvidence({ slug: otherFeature });
+      const features = [feature, otherFeature];
+      const first = await share({ features });
+
+      const { code, comments } = await share({
+        features,
+        comments: first.comments,
+        failOn: "DELETE",
+      });
+
+      expect(code).toBe(1);
+      expect(comments).toHaveLength(first.comments.length + 1);
     });
 
     it("ignores a report that was never finished", async () => {
@@ -580,21 +741,20 @@ if (args[1] === "view") {
       await mkdir(unfinished);
       await writeFile(path.join(unfinished, "report.json"), '{"title":');
 
-      const { code, posted } = await share();
+      const { code, uploaded } = await share();
 
       expect(code).toBe(0);
-      expect(posted).toContain(recording);
+      expect(uploaded).toContain(recording);
     });
 
     it("says why a check failed", async () => {
       const failure = "Expected the song to be saved";
-      const evidence = await saveEvidence({ failure });
+      await saveEvidence({ failure });
 
-      await expect(share()).resolves.toMatchObject({ code: 0 });
+      const { code, comments } = await share();
 
-      await expect(
-        readFile(path.join(evidence, "comment.md"), "utf8"),
-      ).resolves.toContain(failure);
+      expect(code).toBe(0);
+      expect(comments[0]?.body).toContain(failure);
     });
 
     it.each([
@@ -608,12 +768,16 @@ if (args[1] === "view") {
         commit,
       ],
     ])("posts nothing for %s", async (_, evidence, pullRequestCommit) => {
+      // The other feature could be shared, but must wait for this one.
+      await saveEvidence({
+        slug: otherFeature,
+        checkedCommit: pullRequestCommit,
+      });
       await saveEvidence(evidence);
 
-      await expect(share(pullRequestCommit)).resolves.toEqual({
-        code: 1,
-        posted: undefined,
-      });
+      await expect(
+        share({ features: [otherFeature, feature], pullRequestCommit }),
+      ).resolves.toEqual({ code: 1, comments: [], uploaded: [] });
     });
   });
 
