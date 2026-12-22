@@ -240,7 +240,12 @@ export const songRouter = createTRPCRouter({
       const [archivedSong] = await ctx.db
         .update(songs)
         .set({ isArchived: true })
-        .where(eq(songs.id, input.songId))
+        .where(
+          and(
+            eq(songs.id, input.songId),
+            eq(songs.organizationId, ctx.user.membership.organizationId),
+          ),
+        )
         .returning();
 
       if (archivedSong) {
@@ -249,6 +254,11 @@ export const songRouter = createTRPCRouter({
         );
       } else {
         ctx.logger.error(`Song ID ${input.songId} could not be archived`);
+
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Could not find song",
+        });
       }
     }),
 
@@ -260,7 +270,12 @@ export const songRouter = createTRPCRouter({
       const [unarchivedSong] = await ctx.db
         .update(songs)
         .set({ isArchived: false })
-        .where(eq(songs.id, input.songId))
+        .where(
+          and(
+            eq(songs.id, input.songId),
+            eq(songs.organizationId, ctx.user.membership.organizationId),
+          ),
+        )
         .returning();
 
       if (unarchivedSong) {
@@ -269,6 +284,11 @@ export const songRouter = createTRPCRouter({
         );
       } else {
         ctx.logger.error(`Song ID ${input.songId} could not be unarchived`);
+
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Could not find song",
+        });
       }
     }),
 
@@ -279,7 +299,12 @@ export const songRouter = createTRPCRouter({
 
       const [deletedSong] = await ctx.db
         .delete(songs)
-        .where(eq(songs.id, input.songId))
+        .where(
+          and(
+            eq(songs.id, input.songId),
+            eq(songs.organizationId, ctx.user.membership.organizationId),
+          ),
+        )
         .returning();
 
       if (deletedSong) {
@@ -289,6 +314,11 @@ export const songRouter = createTRPCRouter({
         return deletedSong;
       } else {
         ctx.logger.error(`Song ID ${input.songId} could not be deleted`);
+
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Could not find song",
+        });
       }
     }),
 
@@ -334,6 +364,8 @@ export const songRouter = createTRPCRouter({
         .where(
           and(
             eq(setSectionSongs.songId, input.songId),
+            eq(setSectionSongs.organizationId, input.organizationId),
+            eq(songs.organizationId, input.organizationId),
             lte(sets.date, new Date().toLocaleDateString("en-CA")), // en-CA is a locale that uses the 'YYYY-MM-DD' format
           ),
         )

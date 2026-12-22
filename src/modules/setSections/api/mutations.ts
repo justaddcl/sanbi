@@ -15,9 +15,9 @@ export type {
   SwapSetSectionPositionResult,
 } from "@server/services/setSection/updateSetSectionPosition";
 
-// TODO: add TRPCErrors - especially if the user is not authorized to update set section
 export const updateSetSectionPosition = async (
   setSectionToUpdate: string,
+  userOrganizationId: string,
   direction: SwapSetSectionPositionDirection,
 ): Promise<SwapSetSectionPositionResult> => {
   logger.info(
@@ -84,6 +84,7 @@ export const updateSetSectionPosition = async (
     return updateSetSectionPositionForSet({
       direction,
       setSectionId: setSectionToUpdate,
+      userOrganizationId,
       setSectionPositionDataAccess,
     });
   });

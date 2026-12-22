@@ -23,6 +23,14 @@ export const organizationMembershipsRouter = createTRPCRouter({
         throw new TRPCError({ code: "UNAUTHORIZED" });
       }
 
+      if (input.userId !== userId) {
+        ctx.logger.error(`User ${userId} cannot add another user`);
+        throw new TRPCError({
+          code: "FORBIDDEN",
+          message: "Users can only create their own membership",
+        });
+      }
+
       const matchingUser = await ctx.db.query.users.findFirst({
         where: eq(users.id, input.userId),
       });
@@ -73,11 +81,38 @@ export const organizationMembershipsRouter = createTRPCRouter({
 
       ctx.logger.info(`New organization membership`, newOrganizationMembership);
 
-      return ctx.db
-        .insert(organizationMemberships)
-        .values(newOrganizationMembership)
-        .onConflictDoNothing()
-        .returning();
+      return ctx.db.transaction(async (createTransaction) => {
+        // Locked so that two users cannot both become the first member.
+        await createTransaction
+          .select({ id: organizations.id })
+          .from(organizations)
+          .where(eq(organizations.id, input.organizationId))
+          .for("update");
+
+        const existingMember =
+          await createTransaction.query.organizationMemberships.findFirst({
+            where: eq(
+              organizationMemberships.organizationId,
+              input.organizationId,
+            ),
+          });
+
+        if (existingMember) {
+          ctx.logger.error(
+            `User ${userId} cannot join organization ${input.organizationId}`,
+          );
+          throw new TRPCError({
+            code: "FORBIDDEN",
+            message: "Organization already has members",
+          });
+        }
+
+        return createTransaction
+          .insert(organizationMemberships)
+          .values(newOrganizationMembership)
+          .onConflictDoNothing()
+          .returning();
+      });
     }),
   isMemberOfOrganization: authedProcedure
     .input(

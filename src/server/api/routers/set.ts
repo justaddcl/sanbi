@@ -469,13 +469,23 @@ export const setRouter = createTRPCRouter({
       const [archivedSet] = await ctx.db
         .update(sets)
         .set({ isArchived: true })
-        .where(eq(sets.id, input.setId))
+        .where(
+          and(
+            eq(sets.id, input.setId),
+            eq(sets.organizationId, ctx.user.membership.organizationId),
+          ),
+        )
         .returning();
 
       if (archivedSet) {
         ctx.logger.info(`Set ID ${archivedSet.id} has been archived`);
       } else {
         ctx.logger.error(`Set ID ${input.setId} could not be archived`);
+
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Could not find set",
+        });
       }
     }),
 
@@ -487,13 +497,23 @@ export const setRouter = createTRPCRouter({
       const [unarchivedSet] = await ctx.db
         .update(sets)
         .set({ isArchived: false })
-        .where(eq(sets.id, input.setId))
+        .where(
+          and(
+            eq(sets.id, input.setId),
+            eq(sets.organizationId, ctx.user.membership.organizationId),
+          ),
+        )
         .returning();
 
       if (unarchivedSet) {
         ctx.logger.info(`Set ID ${unarchivedSet.id} has been unarchived`);
       } else {
         ctx.logger.error(`Set ID ${input.setId} could not be unarchived`);
+
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Could not find set",
+        });
       }
     }),
 
@@ -504,7 +524,12 @@ export const setRouter = createTRPCRouter({
 
       const [deletedSet] = await ctx.db
         .delete(sets)
-        .where(eq(sets.id, input.setId))
+        .where(
+          and(
+            eq(sets.id, input.setId),
+            eq(sets.organizationId, ctx.user.membership.organizationId),
+          ),
+        )
         .returning();
 
       if (deletedSet) {
@@ -512,6 +537,11 @@ export const setRouter = createTRPCRouter({
         return deletedSet;
       } else {
         ctx.logger.error(`Set ID ${input.setId} could not be deleted`);
+
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Could not find set",
+        });
       }
     }),
 

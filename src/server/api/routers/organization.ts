@@ -7,7 +7,7 @@ import {
   createTRPCRouter,
   organizationProcedure,
 } from "@server/api/trpc";
-import { organizations } from "@server/db/schema";
+import { organizationMemberships, organizations } from "@server/db/schema";
 import { isValidSlug } from "@/lib/string";
 import { type NewOrganization } from "@/lib/types";
 import {
@@ -125,6 +125,25 @@ export const organizationRouter = createTRPCRouter({
       ctx.logger.info(
         `attempting to delete organization ${input.organizationId}`,
       );
+
+      // Only undoes a team whose first membership could not be created.
+      const existingMember =
+        await ctx.db.query.organizationMemberships.findFirst({
+          where: eq(
+            organizationMemberships.organizationId,
+            input.organizationId,
+          ),
+        });
+
+      if (existingMember) {
+        ctx.logger.error(
+          `Organization ${input.organizationId} has members and cannot be deleted`,
+        );
+        throw new TRPCError({
+          code: "FORBIDDEN",
+          message: "Not authorized to delete this organization",
+        });
+      }
 
       const [deletedOrganization] = await ctx.db
         .delete(organizations)
