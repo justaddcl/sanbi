@@ -25,6 +25,8 @@ export const journeyResultSchema = z.object({
     }),
   ),
   runtimeErrors: z.array(z.string()),
+  /** Requests the journey expected the API to refuse, and that it did. */
+  refusals: z.array(z.string()),
   /** Folder in the private journey output that holds the recording. */
   output: z.string().regex(/^\w[\w.-]*$/),
   /** True if the test account was visible at any point in the journey. */
@@ -162,6 +164,13 @@ export const buildReport = (input: ReportInput) => {
       seenIn.set(error, (seenIn.get(error) ?? new Set()).add(viewport));
     }
   }
+  const refusals = [
+    ...new Set(
+      drivenJourneys.flatMap((journey) =>
+        journey.refusals.map((refusal) => `(${journey.viewport}) ${refusal}`),
+      ),
+    ),
+  ];
   const allErrors = [...seenIn].map(([error, seen]) => ({
     text: `(${[...seen].join(", ")}) ${error}`,
     known: findKnownError(error),
@@ -228,6 +237,9 @@ export const buildReport = (input: ReportInput) => {
     "",
     ...list(runtimeErrors),
     "",
+    ...(refusals.length > 0
+      ? ["## Refused as expected", "", ...list(refusals), ""]
+      : []),
     ...(knownErrors.length > 0
       ? ["## Known console errors", "", ...list(knownErrors), ""]
       : []),

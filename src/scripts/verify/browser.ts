@@ -56,18 +56,26 @@ export const redactEvidence = (text: string) =>
     process.env.E2E_CLERK_USER_ID ?? "",
   ]);
 
-/** Collects what a user would see in the console and network panels. */
-export const collectRuntimeErrors = (context: BrowserContext) => {
+/**
+ * Collects what a user would see in the console and network panels, except what
+ * `isExpected` accepts.
+ */
+export const collectRuntimeErrors = (
+  context: BrowserContext,
+  isExpected: (error: string, url?: string) => boolean = () => false,
+) => {
   getSessionValues();
   const errors = new Set<string>();
-  const add = (text: string) =>
-    errors.add(
-      redactEvidence(text).replace(/\s+/g, " ").slice(0, MAX_ERROR_LENGTH),
-    );
+  const add = (text: string, url?: string) => {
+    const error = redactEvidence(text).replace(/\s+/g, " ");
+    if (!isExpected(error, url)) {
+      errors.add(error.slice(0, MAX_ERROR_LENGTH));
+    }
+  };
 
   context.on("console", (message) => {
     if (message.type() === "error") {
-      add(`console: ${message.text()}`);
+      add(`console: ${message.text()}`, message.location().url);
     }
   });
   context.on("weberror", (error) => {

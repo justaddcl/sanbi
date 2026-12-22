@@ -1,4 +1,9 @@
-import { type Page, test as base, type TestInfo } from "@playwright/test";
+import {
+  expect,
+  type Page,
+  test as base,
+  type TestInfo,
+} from "@playwright/test";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
@@ -9,6 +14,7 @@ import {
   redactEvidence,
   watchForPrivateText,
 } from "@/scripts/verify/browser";
+import { isRefusalError, type Refusal } from "@/scripts/verify/refusals";
 import {
   type JourneyResult,
   journeyResultSchema,
@@ -23,6 +29,15 @@ type Proof = {
    * steps pass, and when they fail.
    */
   check: (id: string, steps: () => Promise<void>) => Promise<void>;
+  /**
+   * Runs steps that make the API refuse a request, which the browser also
+   * reports as errors. Accepts only those errors, and fails without a refusal.
+   */
+  expectRefusal: (
+    procedure: Refusal["procedure"],
+    steps: () => Promise<void>,
+    status?: Refusal["status"],
+  ) => Promise<void>;
   /** Saves an extra moment inside a check, such as a filled form. */
   capture: (label: string) => Promise<void>;
 };
@@ -67,10 +82,18 @@ const holdBeforeLeaving = (page: Page) => {
   };
 };
 
+type RefusalWatch = {
+  /** Set only while a journey runs steps that should be refused. */
+  expected?: Refusal;
+  happened: boolean;
+  seen: Set<string>;
+};
+
 const createProof = (
   page: Page,
   viewport: JourneyResult["viewport"],
   feature: MappedFeature,
+  refusals: RefusalWatch,
 ) => {
   const checks: JourneyResult["checks"] = [];
 
@@ -109,15 +132,35 @@ const createProof = (
     result.passed = true;
   };
 
-  return { proof: { viewport, check, capture }, checks };
+  const expectRefusal: Proof["expectRefusal"] = async (
+    procedure,
+    steps,
+    status = 403,
+  ) => {
+    const refusal = { procedure, status };
+    refusals.expected = refusal;
+    refusals.happened = false;
+    await steps();
+    refusals.expected = undefined;
+    expect(refusals.happened, `${procedure} returned ${status}`).toBe(true);
+    refusals.seen.add(`${procedure} returned ${status}`);
+  };
+
+  return { proof: { viewport, check, capture, expectRefusal }, checks };
+};
+
+type JourneyOptions = {
+  /** The signed-in user's role in their organization. */
+  role: "admin" | "member";
 };
 
 /** Every journey starts from the seeded database and a signed-in page. */
-export const test = base.extend<{ proof: Proof }>({
+export const test = base.extend<JourneyOptions & { proof: Proof }>({
+  role: ["admin", { option: true }],
   proof: [
-    async ({ context, page }, use, testInfo) => {
+    async ({ context, page, role }, use, testInfo) => {
       await mkdir(path.join(evidenceDirectory, "results"), { recursive: true });
-      await seedE2eDatabase();
+      await seedE2eDatabase({ role });
       // The saved session token lasts about a minute. If it expired between a
       // page and its API calls they would return 401, so make Clerk issue a
       // new one on the first page.
@@ -125,12 +168,21 @@ export const test = base.extend<{ proof: Proof }>({
       const viewport = journeyResultSchema.shape.viewport.parse(
         testInfo.project.name,
       );
-      const runtimeErrors = collectRuntimeErrors(context);
+      const refusals: RefusalWatch = { happened: false, seen: new Set() };
+      const runtimeErrors = collectRuntimeErrors(context, (error, url) => {
+        const { expected } = refusals;
+        if (!expected || !isRefusalError(expected, error, url)) {
+          return false;
+        }
+        refusals.happened ||= error.startsWith("network: ");
+        return true;
+      });
       const showedPrivateText = await watchForPrivateText(context);
       const { proof, checks } = createProof(
         page,
         viewport,
         await readFeature(testInfo.file),
+        refusals,
       );
       holdBeforeLeaving(page);
 
@@ -147,6 +199,7 @@ export const test = base.extend<{ proof: Proof }>({
         error: getError(testInfo),
         checks,
         runtimeErrors: [...runtimeErrors],
+        refusals: [...refusals.seen],
         output: path.basename(testInfo.outputDir),
         showedPrivateText: showedPrivateText(),
       };
