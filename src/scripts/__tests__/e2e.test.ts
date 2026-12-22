@@ -25,7 +25,11 @@ const SIGTERM_EXIT_CODE = 143;
 let directory: string;
 let server: Server | undefined;
 
-const run = (mode: "run" | "reuse", env: Partial<NodeJS.ProcessEnv> = {}) => {
+const run = (
+  mode: "run" | "reuse" | "verify",
+  env: Partial<NodeJS.ProcessEnv> = {},
+  args: string[] = [],
+) => {
   const child = spawn(
     process.execPath,
     [
@@ -35,6 +39,7 @@ const run = (mode: "run" | "reuse", env: Partial<NodeJS.ProcessEnv> = {}) => {
       path.join(directory, "mock-postgres.mjs"),
       path.join(repository, "src/scripts/e2e.ts"),
       mode,
+      ...args,
     ],
     {
       cwd: repository,
@@ -171,6 +176,10 @@ if (command === "next") {
   server.listen(0, "localhost", () => {
     console.log("Local: http://localhost:" + server.address().port);
   });
+} else if (command === "playwright" && process.env.SANBI_E2E_OUTPUT_DIR.endsWith("private")) {
+  // Verification signs in and then leaves the app open.
+  fs.mkdirSync(require("node:path").dirname(process.env.SANBI_E2E_AUTH_FILE), { recursive: true });
+  fs.writeFileSync(process.env.SANBI_E2E_AUTH_FILE, "{}");
 } else if (command === "playwright") {
   console.log("Playwright started");
   setInterval(() => {}, 1000);
@@ -266,4 +275,80 @@ it("fails the run if its app stops before Playwright finishes", async () => {
     "utf8",
   );
   expect(databaseOperations).toContain("DROP DATABASE");
+});
+
+describe("verify", () => {
+  const readRun = async () => {
+    const [id = ""] = await readdir(path.join(directory, ".e2e-runs"));
+    const runDirectory = path.join(directory, ".e2e-runs", id);
+    const record = JSON.parse(
+      await readFile(path.join(runDirectory, "run.json"), "utf8"),
+    ) as { url: string; app: { pid: number }; databaseRemoved?: boolean };
+    return { id, runDirectory, record };
+  };
+
+  const startVerification = async () => {
+    const execution = run("verify", {}, ["start"]);
+    await new Promise<void>((resolve, reject) => {
+      execution.child.stdout.on("data", (chunk: string) => {
+        if (chunk.includes("Ready:")) {
+          resolve();
+        }
+      });
+      void execution.finished.then(
+        ({ output }) => reject(new Error(`Exited before ready:\n${output}`)),
+        reject,
+      );
+    });
+    const { id, runDirectory, record } = await readRun();
+    const evidence = path.join(runDirectory, "evidence", "report.md");
+    await mkdir(path.dirname(evidence));
+    await writeFile(evidence, "proof");
+    return { ...execution, id, runDirectory, record, evidence };
+  };
+
+  const expectCleanedUp = async ({
+    id,
+    runDirectory,
+    record,
+    evidence,
+  }: Awaited<ReturnType<typeof startVerification>>) => {
+    await expect(
+      requestApp(new URL("/api/e2e/health", record.url)),
+    ).rejects.toMatchObject({ code: "ECONNREFUSED" });
+    const operations = await readFile(
+      path.join(directory, "database.log"),
+      "utf8",
+    );
+    expect(operations.match(/DROP DATABASE.*/g)).toEqual([
+      expect.stringContaining(`sanbi_e2e_${id} WITH (FORCE)`),
+    ]);
+    await expect(readdir(runDirectory)).resolves.not.toContain("private");
+    await expect(readFile(evidence, "utf8")).resolves.toBe("proof");
+    expect((await readRun()).record.databaseRemoved).toBe(true);
+  };
+
+  it("keeps the app open until stopped, then removes all but the evidence", async () => {
+    const execution = await startVerification();
+    await expect(
+      requestApp(new URL("/api/e2e/health", execution.record.url)),
+    ).resolves.toBe(200);
+
+    const stopped = await run("verify", {}, ["stop"]).finished;
+
+    expect(stopped).toMatchObject({ code: 0 });
+    await expect(execution.finished).resolves.toMatchObject({ code: 0 });
+    await expectCleanedUp(execution);
+  }, 20_000);
+
+  it("finishes the cleanup after the runner is killed", async () => {
+    const execution = await startVerification();
+    execution.child.kill("SIGKILL");
+    await once(execution.child, "exit");
+
+    const stopped = await run("verify", {}, ["stop"]).finished;
+
+    expect(stopped).toMatchObject({ code: 0 });
+    await expectCleanedUp(execution);
+  }, 20_000);
 });

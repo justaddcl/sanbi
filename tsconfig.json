@@ -60,7 +60,8 @@
     "next.config.mjs",
     ".next/dev/types/**/*.ts",
     ".storybook/*.ts",
-    ".storybook/*.tsx"
+    ".storybook/*.tsx",
+    ".agents/**/*.ts"
   ],
   "exclude": [
     "node_modules",

@@ -11,6 +11,7 @@ import tseslint from "typescript-eslint";
 export default [
   {
     ignores: [
+      ".e2e-runs/**",
       ".next/**",
       "coverage/**",
       "node_modules/**",

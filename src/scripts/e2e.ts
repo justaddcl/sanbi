@@ -1,7 +1,7 @@
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { createWriteStream } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import path from "node:path";
 import { createInterface } from "node:readline";
@@ -9,7 +9,15 @@ import { setTimeout as delay } from "node:timers/promises";
 import { parseEnv, stripVTControlCharacters } from "node:util";
 import postgres from "postgres";
 
+import { runVerifyCommand } from "./verify/commands";
+import {
+  getProcessIdentity,
+  type ProcessIdentity,
+  RUNS_DIRECTORY,
+} from "./verify/runs";
+
 const FAILURE_EXIT_CODE = 1;
+const SIGHUP_EXIT_CODE = 129;
 const SIGINT_EXIT_CODE = 130;
 const SIGTERM_EXIT_CODE = 143;
 const GRACEFUL_SHUTDOWN_SIGNAL = "SIGTERM";
@@ -57,6 +65,7 @@ const stop = (child: ChildProcess, signal: NodeJS.Signals) => {
 };
 
 for (const [signal, code] of [
+  ["SIGHUP", SIGHUP_EXIT_CODE],
   ["SIGINT", SIGINT_EXIT_CODE],
   [GRACEFUL_SHUTDOWN_SIGNAL, SIGTERM_EXIT_CODE],
 ] as const) {
@@ -169,6 +178,8 @@ const appEnv = (env: NodeJS.ProcessEnv, database: URL) => {
     DATABASE_URL: database.href,
     POSTGRES_URL: database.href,
     SANBI_E2E_INSTANCE: instance,
+    // Keeps the browser bundle from reporting local runs to the real Sentry project.
+    NEXT_PUBLIC_SANBI_E2E: "1",
   };
 };
 
@@ -233,8 +244,10 @@ const startApp = async (
   port: number,
   env: ReturnType<typeof appEnv>,
   output: string,
+  onSpawn: (app: ProcessIdentity | undefined) => Promise<void>,
 ) => {
   const { child, exit } = start(nextArgs(port), env, true);
+  await onSpawn(child.pid ? getProcessIdentity(child.pid) : undefined);
   const log = createWriteStream(path.join(output, "next.log"), {
     mode: PRIVATE_FILE_MODE,
   });
@@ -295,14 +308,41 @@ const startApp = async (
   return { url: urlReady, appExited: exit };
 };
 
-const managedRun = async (database: URL, baseEnv: NodeJS.ProcessEnv) => {
-  const port = getPort(baseEnv.E2E_PORT, AUTOMATIC_PORT);
+type ManagedRunOptions = {
+  /** Fixed port to use, or undefined to pick a free one. */
+  requestedPort: string | undefined;
+  /** Extra fields for run.json. */
+  details?: object;
+  /** Keep browser output in a private directory that is deleted with the run. */
+  deletePrivateOutput?: boolean;
+  /** What to do while the app is up. Resolves to the exit code. */
+  work: (
+    env: NodeJS.ProcessEnv,
+    url: URL,
+    record: (status: object) => Promise<void>,
+  ) => Promise<number>;
+};
+
+const managedRun = async (
+  database: URL,
+  baseEnv: NodeJS.ProcessEnv,
+  {
+    requestedPort,
+    details = {},
+    deletePrivateOutput = false,
+    work,
+  }: ManagedRunOptions,
+) => {
+  const port = getPort(requestedPort, AUTOMATIC_PORT);
   if (port !== AUTOMATIC_PORT) {
     await checkPort(port);
   }
   const id = randomUUID().replaceAll("-", "");
   const databaseName = `sanbi_e2e_${id}`;
-  const output = path.resolve(".e2e-runs", id);
+  const output = path.resolve(RUNS_DIRECTORY, id);
+  const browserOutput = deletePrivateOutput
+    ? path.join(output, "private")
+    : output;
   const commit = execFileSync("git", ["rev-parse", "HEAD"], {
     encoding: "utf8",
   }).trim();
@@ -310,16 +350,24 @@ const managedRun = async (database: URL, baseEnv: NodeJS.ProcessEnv) => {
     encoding: "utf8",
   }).trim();
   const startedAt = new Date().toISOString();
-  await mkdir(output, { recursive: true, mode: PRIVATE_DIRECTORY_MODE });
-  const recordRun = (status: object) =>
-    writeFile(
+  await mkdir(browserOutput, {
+    recursive: true,
+    mode: PRIVATE_DIRECTORY_MODE,
+  });
+  let record: object = {
+    commit,
+    dirty,
+    startedAt,
+    databaseName,
+    ...details,
+  };
+  const recordRun = (status: object) => {
+    record = { ...record, ...status };
+    return writeFile(
       path.join(output, "run.json"),
-      JSON.stringify(
-        { commit, dirty, startedAt, databaseName, ...status },
-        null,
-        2,
-      ) + "\n",
+      JSON.stringify(record, null, 2) + "\n",
     );
+  };
   await recordRun({});
   console.log(
     `E2E evidence will be saved in ${path.relative(process.cwd(), output)}`,
@@ -329,8 +377,8 @@ const managedRun = async (database: URL, baseEnv: NodeJS.ProcessEnv) => {
   target.pathname = `/${databaseName}`;
   const env = {
     ...appEnv(baseEnv, target),
-    SANBI_E2E_OUTPUT_DIR: output,
-    SANBI_E2E_AUTH_FILE: path.join(output, "auth", "chromium-user.json"),
+    SANBI_E2E_OUTPUT_DIR: browserOutput,
+    SANBI_E2E_AUTH_FILE: path.join(browserOutput, "auth", "chromium-user.json"),
   };
   const maintenance = new URL(database);
   maintenance.pathname = "/postgres";
@@ -359,16 +407,22 @@ const managedRun = async (database: URL, baseEnv: NodeJS.ProcessEnv) => {
       );
     }
 
-    const { url, appExited } = await startApp(port, env, output);
+    const { url, appExited } = await startApp(port, env, output, (app) =>
+      recordRun({ app }),
+    );
     appPort = Number(url.port);
     console.log(`E2E app listening on ${url.origin}`);
     exitCode = await Promise.race([
-      run(["playwright", "test", ...args], {
-        ...env,
-        E2E_PORT: url.port,
-        PLAYWRIGHT_BASE_URL: url.origin,
-        PLAYWRIGHT_SKIP_WEB_SERVER: "1",
-      }),
+      work(
+        {
+          ...env,
+          E2E_PORT: url.port,
+          PLAYWRIGHT_BASE_URL: url.origin,
+          PLAYWRIGHT_SKIP_WEB_SERVER: "1",
+        },
+        url,
+        recordRun,
+      ),
       appExited.then(() => {
         throw new Error(
           "The E2E app exited before Playwright finished. See next.log.",
@@ -377,6 +431,9 @@ const managedRun = async (database: URL, baseEnv: NodeJS.ProcessEnv) => {
     ]);
   } finally {
     await stopChildren();
+    if (deletePrivateOutput) {
+      await rm(browserOutput, { recursive: true, force: true });
+    }
     try {
       if (created) {
         await sql`DROP DATABASE ${sql(databaseName)} WITH (FORCE)`;
@@ -420,7 +477,34 @@ const main = async () => {
     );
   }
   if (mode === "run") {
-    return managedRun(database, fileEnv);
+    return managedRun(database, fileEnv, {
+      requestedPort: fileEnv.E2E_PORT,
+      work: (runEnv) => run(["playwright", "test", ...args], runEnv),
+    });
+  }
+  if (mode === "verify") {
+    return runVerifyCommand(args, {
+      database,
+      env: fileEnv,
+      appEnv,
+      matchesApp: (url, instance) =>
+        matchesApp(url, instance, REUSE_HEALTH_CHECK_TIMEOUT_MS),
+      run,
+      startManagedRun: ({ details, whenReady }) =>
+        managedRun(database, fileEnv, {
+          // A port copied between worktrees in .env.e2e would collide.
+          requestedPort: undefined,
+          details,
+          deletePrivateOutput: true,
+          work: async (runEnv, url, record) => {
+            await whenReady(runEnv, url, record);
+            await interrupted;
+            // Stopping a ready app is how this command normally ends.
+            signalExitCode = undefined;
+            return 0;
+          },
+        }),
+    });
   }
   if (mode === "serve") {
     const port = getPort(fileEnv.E2E_PORT, DEFAULT_MANUAL_APP_PORT);
