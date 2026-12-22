@@ -30,6 +30,36 @@ See the [Sanbi V0 PRD](PRD_V0.md) for the product scope and acceptance criteria.
 - Cover authorization, missing data, cross-organization access, no-op updates, changed-field writes, validation/normalization, and expected conflict/error mappings.
 - Avoid real database calls in unit tests. Use integration tests only when the database contract itself is what needs coverage.
 
+## Proving Changes
+
+- If a change affects what users can see or do, prove it in the real app with the [`verify-sanbi` skill](.agents/skills/verify-sanbi/SKILL.md) before calling it ready. Do this without waiting to be asked.
+- In the same PR, add or update the [feature map](.agents/skills/verify-sanbi/features/README.md) and journey for what changed. Cover the ways it can go wrong, such as invalid input, cancelling, and missing permission, as well as the main path.
+- For each new or changed check, break the code it covers, confirm that the report says `FAILED`, then restore the code.
+- Also run the checks for other mapped features that the change could affect. A refactor that should not change behavior needs only these existing checks.
+- The change is proved only when the final commit is `VERIFIED` at both sizes. Put the commit, the results, the deliberate break, and anything failed or not verified in the PR's Verification section.
+- Never remove a check, loosen it, or add a known console error to get a clean report. If something cannot be proved, say so and do not call the PR ready.
+- Skip this for changes that cannot affect the running app, such as docs, tests, and CI config.
+
+## Risk and Blast Radius
+
+- Start every PR description with this block:
+
+  ```markdown
+  **Risk:** Low, Medium or High · **Blast radius:** Low, Medium or High, <who or what is affected>
+  **Check before merging:** <what only a person can confirm, or None>
+  **Undo:** <how to reverse it, and whether data is affected>
+  ```
+
+- Risk is how likely the change is to go wrong. Low is small or well proved, and easy to undo. Medium is new logic, or something not fully proved. High is complex, largely unproved, or hard to undo.
+- Blast radius is what gets hurt if it does go wrong, however unlikely. Set it by what the change touches:
+  - Low: docs, tests, local tooling, or a cosmetic change to one screen.
+  - Medium: how a feature works, shared components, builds, error reporting, or anything that publishes data.
+  - High: sign-in, permissions, separation between organizations, database migrations, deleting or overwriting user data, secrets, payments, or production settings.
+- The higher of the two decides the review. Low means skim the summary and evidence. Medium means read the files the PR points to. High means a full review by a person. When unsure, pick the higher level.
+- For Medium or High, add a `Risk details` section further down. Say what reaches production, what could break, and which files to read first.
+- Reviewers, including agents, work out their own levels from the diff before reading the author's. Report any rating that is too low as a finding.
+- Update the block when later commits change it. A rating never gives permission to merge.
+
 ## Review Conventions
 
 - When reviewing agent-written code, look for stale mocks, duplicated fixture setup, hidden assumptions about organization membership or active context, unclear names, and helpers/components defined in a file only because it was convenient.
