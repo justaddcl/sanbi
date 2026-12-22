@@ -10,7 +10,7 @@ import {
   rm,
   writeFile,
 } from "node:fs/promises";
-import { createServer, type Server } from "node:http";
+import { createServer, get, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -19,6 +19,7 @@ const gitDirectory = execFileSync("git", ["rev-parse", "--absolute-git-dir"], {
   encoding: "utf8",
 }).trim();
 const COMMAND_TIMEOUT_MS = 10_000;
+const HTTP_REQUEST_TIMEOUT_MS = 2_000;
 const SIGTERM_EXIT_CODE = 143;
 
 let directory: string;
@@ -52,15 +53,20 @@ const run = (mode: "run" | "reuse", env: Partial<NodeJS.ProcessEnv> = {}) => {
     },
   );
   let output = "";
-  let resolvePlaywrightStarted: () => void;
-  const playwrightStarted = new Promise<void>((resolve) => {
+  let resolvePlaywrightStarted: (appURL: URL) => void;
+  const playwrightStarted = new Promise<URL>((resolve) => {
     resolvePlaywrightStarted = resolve;
   });
   for (const stream of [child.stdout, child.stderr]) {
     stream.setEncoding("utf8").on("data", (chunk: string) => {
       output += chunk;
       if (output.includes("Playwright started")) {
-        resolvePlaywrightStarted();
+        const appURL = /E2E app listening on (http:\/\/localhost:\d+)/.exec(
+          output,
+        )?.[1];
+        if (appURL) {
+          resolvePlaywrightStarted(new URL("/api/e2e/health", appURL));
+        }
       }
     });
   }
@@ -82,6 +88,18 @@ const run = (mode: "run" | "reuse", env: Partial<NodeJS.ProcessEnv> = {}) => {
   );
   return { child, finished, playwrightStarted };
 };
+
+const requestApp = (url: URL) =>
+  new Promise<number | undefined>((resolve, reject) => {
+    get(
+      url,
+      { agent: false, signal: AbortSignal.timeout(HTTP_REQUEST_TIMEOUT_MS) },
+      (response) => {
+        response.resume();
+        resolve(response.statusCode);
+      },
+    ).once("error", reject);
+  });
 
 const listen = async () => {
   server = createServer((_request, response) => {
@@ -189,13 +207,18 @@ it("rejects an occupied port before creating a database or launching the app", a
 
 it("drops the database and stops the app when interrupted during Playwright", async () => {
   const { child, finished, playwrightStarted } = run("run");
-  await Promise.race([
+  const appURL = await Promise.race([
     playwrightStarted,
     finished.then(({ output }) => {
       throw new Error(`Runner exited before Playwright started:\n${output}`);
     }),
   ]);
-  child.kill("SIGTERM");
+  try {
+    await expect(requestApp(appURL)).resolves.toBe(200);
+  } finally {
+    child.kill("SIGTERM");
+    await finished;
+  }
   const result = await finished;
   if (result.code !== SIGTERM_EXIT_CODE) {
     throw new Error(
@@ -214,9 +237,7 @@ it("drops the database and stops the app when interrupted during Playwright", as
   )?.[1];
   expect(databaseName).toBeDefined();
   expect(drop).toBe(`DROP DATABASE ${databaseName} WITH (FORCE)`);
-  const appURL = /E2E app listening on (http:\/\/localhost:\d+)/.exec(
-    result.output,
-  )?.[1];
-  expect(appURL).toBeDefined();
-  await expect(fetch(appURL!)).rejects.toThrow();
+  await expect(requestApp(appURL)).rejects.toMatchObject({
+    code: "ECONNREFUSED",
+  });
 }, 15_000);
