@@ -543,6 +543,9 @@ const check = async (args: string[], dependencies: VerifyDependencies) => {
         checkedAt,
         ...summary,
         recordings,
+        showedPrivateText: journeys.some(
+          (journey) => journey.showedPrivateText,
+        ),
       },
       null,
       2,

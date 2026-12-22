@@ -90,6 +90,54 @@ export const collectRuntimeErrors = (context: BrowserContext) => {
   return errors;
 };
 
+/**
+ * Watches everything a recording can show, not only the captured moments, for
+ * the test account's details. Returns whether any have appeared so far.
+ */
+export const watchForPrivateText = async (context: BrowserContext) => {
+  const privateValues = [
+    process.env.E2E_CLERK_USER_EMAIL,
+    process.env.E2E_CLERK_USER_ID,
+  ].flatMap((value) => (value ? [value.toLowerCase()] : []));
+  let seen = false;
+  await context.exposeBinding("reportPrivateText", () => {
+    seen = true;
+  });
+  await context.addInitScript((values) => {
+    const { reportPrivateText } = window as unknown as {
+      reportPrivateText: () => void;
+    };
+    let queued = false;
+    const look = () => {
+      queued = false;
+      const fields = document.querySelectorAll<
+        HTMLInputElement | HTMLTextAreaElement
+      >("input, textarea");
+      const text = [
+        document.body?.innerText,
+        ...[...fields].map(({ value }) => value),
+      ]
+        .join("\n")
+        .toLowerCase();
+      if (values.some((value) => text.includes(value))) {
+        reportPrivateText();
+      }
+    };
+    new MutationObserver(() => {
+      if (!queued) {
+        queued = true;
+        requestAnimationFrame(look);
+      }
+    }).observe(document, {
+      attributes: true,
+      characterData: true,
+      childList: true,
+      subtree: true,
+    });
+  }, privateValues);
+  return () => seen;
+};
+
 /** Saves a screenshot and the accessible structure of what is on screen. */
 export const capturePage = async (page: Page, basePath: string) => {
   // Prefer a loaded page, but still record one that is stuck loading.

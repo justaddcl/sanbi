@@ -7,6 +7,7 @@ import {
   capturePage,
   collectRuntimeErrors,
   redactEvidence,
+  watchForPrivateText,
 } from "@/scripts/verify/browser";
 import {
   type JourneyResult,
@@ -81,6 +82,7 @@ export const test = base.extend<{ proof: Proof }>({
         testInfo.project.name,
       );
       const runtimeErrors = collectRuntimeErrors(context);
+      const showedPrivateText = await watchForPrivateText(context);
       const { proof, checks } = createProof(page, viewport);
 
       await use(proof);
@@ -99,6 +101,7 @@ export const test = base.extend<{ proof: Proof }>({
         checks,
         runtimeErrors: [...runtimeErrors],
         output: path.basename(testInfo.outputDir),
+        showedPrivateText: showedPrivateText(),
       };
       await writeFile(
         path.join(

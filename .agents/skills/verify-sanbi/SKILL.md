@@ -86,7 +86,7 @@ pnpm verify:sanbi share <pr number> <feature>
 
 This adds a comment with the result, the recordings and the screenshots. It uses the newest report for the pull request's latest commit, so commit, push, restart the app and run `check` first. The app does not need to be running when you share. It needs `gh` 2.99 or later, signed in with write access.
 
-The repository is public, so anyone can see what you share. Look at the screenshots first. Only the files listed in the report are uploaded. If private text was removed from a page's snapshot, the command stops, because the screenshot would still show it.
+The repository is public, so anyone can see what you share. Look at the screenshots first. Only the files listed in the report are uploaded. The command stops if the test account's email or ID appeared at any point in a recording, or if private text was removed from a page's snapshot.
 
 Evidence is ignored by git. Share the evidence folder only. `next.log` and `private/` can contain session details, and `private/`, which holds the sign-in, is deleted when the app stops.
 

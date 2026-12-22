@@ -36,6 +36,7 @@ const createJourney = (
   })),
   runtimeErrors: [],
   output: "example-output",
+  showedPrivateText: false,
   ...overrides,
 });
 

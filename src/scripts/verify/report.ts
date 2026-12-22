@@ -26,7 +26,9 @@ export const journeyResultSchema = z.object({
   ),
   runtimeErrors: z.array(z.string()),
   /** Folder in the private journey output that holds the recording. */
-  output: z.string(),
+  output: z.string().regex(/^\w[\w.-]*$/),
+  /** True if the test account was visible at any point in the journey. */
+  showedPrivateText: z.boolean(),
 });
 
 export type JourneyResult = z.infer<typeof journeyResultSchema>;

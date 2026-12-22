@@ -9,6 +9,11 @@ import { RUNS_DIRECTORY } from "./runs";
 
 const viewportSchema = z.enum(viewportNames);
 
+/** Keeps an edited report from uploading anything outside its own folder. */
+const evidenceFileSchema = z
+  .string()
+  .regex(/^(?:desktop|mobile|recordings)\/[a-z0-9-]+\.(?:png|aria\.txt|webm)$/);
+
 const evidenceReportSchema = z.object({
   title: z.string(),
   commit: z.string(),
@@ -22,7 +27,7 @@ const evidenceReportSchema = z.object({
       description: z.string(),
       viewport: viewportSchema,
       status: z.enum(["verified", "failed", "not verified"]),
-      evidence: z.array(z.string()),
+      evidence: z.array(evidenceFileSchema),
     }),
   ),
   problems: z.array(z.string()),
@@ -31,9 +36,10 @@ const evidenceReportSchema = z.object({
     z.object({
       journey: z.string(),
       viewport: viewportSchema,
-      file: z.string(),
+      file: evidenceFileSchema,
     }),
   ),
+  showedPrivateText: z.boolean(),
 });
 
 export type EvidenceReport = z.infer<typeof evidenceReportSchema>;
@@ -188,10 +194,15 @@ export const shareEvidence = async (pullRequest: string, feature: string) => {
     );
   }
   const { directory, report } = found;
+  if (report.showedPrivateText) {
+    throw new Error(
+      `The recordings in ${directory} show the test account's email or ID. Nothing was uploaded.`,
+    );
+  }
   const privateScreen = await findPrivateScreen(directory, report);
   if (privateScreen) {
     throw new Error(
-      `${path.join(directory, privateScreen)} had private text removed, so its screenshot and recording may show it. Nothing was uploaded.`,
+      `${path.join(directory, privateScreen)} had private text removed, so its screenshot may show it. Nothing was uploaded.`,
     );
   }
   const { body, files } = buildEvidenceComment(report);

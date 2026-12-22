@@ -445,6 +445,8 @@ describe("verify", () => {
     const saveEvidence = async ({
       dirty = false,
       structure = "- heading",
+      showedPrivateText = false,
+      recordingFile = recording,
     } = {}) => {
       const evidence = path.join(
         directory,
@@ -475,8 +477,9 @@ describe("verify", () => {
           problems: [],
           runtimeErrors: [],
           recordings: [
-            { journey: "a song", viewport: "desktop", file: recording },
+            { journey: "a song", viewport: "desktop", file: recordingFile },
           ],
+          showedPrivateText,
         }),
       );
       return evidence;
@@ -526,6 +529,12 @@ if (args[1] === "view") {
       ["an older commit", {}, "c".repeat(40)],
       ["uncommitted changes", { dirty: true }, commit],
       ["private text on screen", { structure: "- text: [redacted]" }, commit],
+      ["private text in a recording", { showedPrivateText: true }, commit],
+      [
+        "a file outside the evidence",
+        { recordingFile: "../../../.env.e2e" },
+        commit,
+      ],
     ])("posts nothing for %s", async (_, evidence, pullRequestCommit) => {
       await saveEvidence(evidence);
 
