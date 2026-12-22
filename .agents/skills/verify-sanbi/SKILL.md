@@ -67,7 +67,7 @@ Each `check` writes to `.e2e-runs/<run id>/evidence/<time>-<feature>/`:
 
 - `report.md` lists each check as verified, failed, or not verified, then console and network errors. `report.json` has the same facts.
 - `desktop/` and `mobile/` hold a `.png` and a matching `.aria.txt` for each action and its result.
-- `recordings/` holds a video of each journey at each size.
+- `recordings/` holds a video of each journey at each size. It shows the description of each check from the feature map before its steps, outlines each target before the action, and holds on each result. Write descriptions that tell a viewer what to look for, and scroll to a result that may be off screen.
 - `results/` holds the raw data behind the report.
 
 Standards for a proof:

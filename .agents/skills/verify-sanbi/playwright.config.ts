@@ -41,7 +41,7 @@ export default defineConfig({
   forbidOnly: true,
   quiet: true,
   reporter: [["list"]],
-  timeout: 120_000,
+  timeout: 240_000,
   // The dev server compiles a page the first time it is opened.
   expect: { timeout: 15_000 },
   use: {
@@ -56,9 +56,15 @@ export default defineConfig({
     name,
     use: {
       ...getViewportOptions(name),
-      video: { mode: "on", size: viewports[name] },
-      // Leaves enough time to follow a recording.
-      launchOptions: { slowMo: 400 },
+      video: {
+        mode: "on",
+        size: viewports[name],
+        // Outlines and names each target before the action. The label is gone
+        // again before the action happens, so screenshots never include it.
+        show: { actions: { duration: 1_000, position: "top", fontSize: 16 } },
+      },
+      // Leaves time to see what each action did.
+      launchOptions: { slowMo: 800 },
     },
   })),
 });
