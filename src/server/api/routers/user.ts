@@ -16,6 +16,10 @@ export const userRouter = createTRPCRouter({
   getUser: authedProcedure
     .input(z.object({ userId: z.string() }))
     .query(({ ctx, input }) => {
+      if (input.userId !== ctx.auth.userId) {
+        throw new TRPCError({ code: "FORBIDDEN" });
+      }
+
       return ctx.db.query.users.findFirst({
         where: eq(users.id, input.userId),
         with: {

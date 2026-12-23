@@ -36,6 +36,7 @@ const baseLogger = pino({
       "password",
       "*.password",
       "input.password",
+      "input.userId",
       "input.*.password",
       "queryInput.password",
       "queryInput.*.password",

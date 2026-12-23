@@ -1,3 +1,4 @@
+import { TRPCError } from "@trpc/server";
 import { and, eq } from "drizzle-orm";
 import * as z from "zod";
 
@@ -27,6 +28,10 @@ export const organizationMembershipsRouter = createTRPCRouter({
   forUser: authedProcedure
     .input(z.object({ userId: z.string() }))
     .query(async ({ ctx, input }) => {
+      if (input.userId !== ctx.auth.userId) {
+        throw new TRPCError({ code: "FORBIDDEN" });
+      }
+
       ctx.logger.info(`Fetching memberships for ${input.userId}`);
       return await ctx.db.query.organizationMemberships.findFirst({
         where: eq(organizationMemberships.userId, input.userId),
