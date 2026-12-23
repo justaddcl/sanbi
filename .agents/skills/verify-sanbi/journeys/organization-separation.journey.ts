@@ -374,6 +374,41 @@ test.describe("member", () => {
     });
   });
 
+  test("requests cannot read another user", async ({ page, proof }) => {
+    await proof.check("other-user-read", async () => {
+      await page.goto(paths.dashboard);
+      const api = createApi(page);
+      const own = { userId: process.env.E2E_CLERK_USER_ID! };
+
+      // The same requests answer for the signed-in user.
+      const user = await api.user.getUser.query(own);
+      expect(
+        user?.memberships.map(({ organizationId }) => organizationId),
+      ).toEqual([organizationId]);
+      const membership = await api.organizationMemberships.forUser.query(own);
+      expect(membership?.organizationId).toBe(organizationId);
+
+      // A user who exists and one who does not get the same answer.
+      await expectRefused(
+        [
+          { who: "another user", userId: other.admin.id },
+          { who: "an unknown user", userId: "user_e2e_unknown" },
+        ].flatMap(({ who, userId }) =>
+          Object.entries({
+            "user.getUser": () => api.user.getUser.query({ userId }),
+            "organizationMemberships.forUser": () =>
+              api.organizationMemberships.forUser.query({ userId }),
+          }).map(([name, send]) => ({
+            name: `${name} for ${who}`,
+            send,
+            code: "FORBIDDEN",
+            message: "FORBIDDEN",
+          })),
+        ),
+      );
+    });
+  });
+
   test("requests cannot change another organization's sets", async ({
     page,
     proof,
