@@ -17,6 +17,12 @@ const keepLatest = <Item extends { id: number }>(
   ).values(),
 ];
 
+/** GitHub treats status contexts, unlike check run names, as case-insensitive. */
+const getStatusName = (context: string) =>
+  REQUIRED_CHECKS.find(
+    (required) => required.toLowerCase() === context.toLowerCase(),
+  ) ?? context;
+
 /** Check runs and commit statuses are separate APIs, so read both. */
 const getLatestResults = ({ runs, statuses }: Checks): Result[] => [
   ...keepLatest(runs, ({ app, name }) => JSON.stringify([app?.slug, name])).map(
@@ -34,9 +40,9 @@ const getLatestResults = ({ runs, statuses }: Checks): Result[] => [
       };
     },
   ),
-  ...keepLatest(statuses, ({ context }) => context).map(
+  ...keepLatest(statuses, ({ context }) => context.toLowerCase()).map(
     ({ context, state }): Result => ({
-      name: context,
+      name: getStatusName(context),
       outcome: state === "success" || state === "pending" ? state : "failed",
       detail: state,
     }),

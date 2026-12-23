@@ -37,8 +37,10 @@ const PAGE_SIZE = 100;
 const MAX_PAGES = 30;
 /** GitHub stops listing a commit's statuses here. */
 const MAX_STATUSES = 1000;
+/** The list of check runs only covers this many of a commit's newest suites. */
+const MAX_CHECK_SUITES = 1000;
 
-const PULL_REQUEST_FIELDS = `state isDraft baseRefName baseRefOid headRefOid
+const PULL_REQUEST_FIELDS = `state isDraft baseRefName headRefOid
   isCrossRepository headRepository { nameWithOwner } mergeable
   mergeCommit { oid } changedFiles body`;
 
@@ -152,6 +154,12 @@ export const createGitHub = (run: RunGh) => {
   };
 
   const readCheckRuns = (sha: string) => {
+    const suites = z
+      .object({ total_count: z.number().int() })
+      .parse(getJson(`commits/${sha}/check-suites?per_page=1`)).total_count;
+    if (suites >= MAX_CHECK_SUITES) {
+      throw incomplete("check runs");
+    }
     let total = 0;
     const runs = readPages(`commits/${sha}/check-runs?filter=all`, (answer) => {
       const page = z

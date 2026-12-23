@@ -8,6 +8,7 @@ import {
   createFileChanges,
   createGreptileSection,
   createPerson,
+  createRatingBlock,
   createReview,
   createStatus,
   createTestPath,
@@ -153,6 +154,17 @@ describe("merging", () => {
     expect(output()).toContain("cannot check");
   });
 
+  it("shows on a dry run the text that a merge would publish", () => {
+    const { merge, output } = setUp((scenario) => {
+      Object.assign(scenario, createFileChanges([createTestPath()]));
+    });
+    const address = "someone@example.com";
+
+    merge({ dryRun: true, breaksConfirmed: `${address} reported FAILED` });
+
+    expect(output()).toContain("```text\n[redacted] reported FAILED\n```");
+  });
+
   it("changes nothing on a dry run", () => {
     const { scenario, merge, getWrites, output } = setUp();
 
@@ -177,31 +189,75 @@ describe("merging", () => {
     expect(getWrites()).toEqual([]);
   });
 
-  it.each([
-    ["the head commit changed", { headRefOid: createSha() }],
-    ["it became a draft", { isDraft: true }],
-    ["it was retargeted", { baseRefName: "release" }],
-    ["it was closed", { state: "CLOSED" }],
-  ] as const)("stops when %s before the merge", (_name, change) => {
-    const { scenario, merge, run, getWrites } = setUp();
-    let reads = 0;
-    // The first read of the pull request is the one that the rules judge.
-    const replaced = intercept(run, (args) => {
-      const isPullRequest = args.some((arg) => arg.includes("mergeCommit"));
-      if (!isPullRequest || ++reads === 1) {
-        return undefined;
-      }
-      return JSON.stringify({
-        data: {
-          repository: {
-            pullRequest: { ...scenario.pullRequest, ...change },
+  // The first read is judged and printed, the second is judged again, and the
+  // third happens just before the merge.
+  describe.each([
+    ["the second judging", 2],
+    ["the last look", 3],
+  ])("a change seen at %s", (_name, changedRead) => {
+    it.each([
+      ["the head commit changed", { headRefOid: createSha() }],
+      ["it became a draft", { isDraft: true }],
+      ["it was retargeted", { baseRefName: "release" }],
+      ["it was closed", { state: "CLOSED" }],
+      ["the author raised a rating", { body: createRatingBlock("High") }],
+    ] as const)("stops the merge when %s", (_change, change) => {
+      const { scenario, merge, run, getWrites } = setUp();
+      let reads = 0;
+      const replaced = intercept(run, (args) => {
+        const isPullRequest = args.some((arg) => arg.includes("mergeCommit"));
+        if (!isPullRequest || ++reads !== changedRead) {
+          return undefined;
+        }
+        return JSON.stringify({
+          data: {
+            repository: {
+              pullRequest: { ...scenario.pullRequest, ...change },
+            },
           },
-        },
+        });
       });
+
+      expect(merge({}, replaced)).toBe(1);
+      expect(reads).toBeGreaterThanOrEqual(changedRead);
+      expect(getWrites()).toEqual([]);
     });
+  });
+
+  it.each([
+    [
+      "a thread is opened",
+      (scenario: Scenario) => scenario.threads.push({ isResolved: false }),
+    ],
+    [
+      "a check restarts",
+      (scenario: Scenario) =>
+        scenario.headChecks.runs.push(
+          createCheckRun({ status: "in_progress", conclusion: null }),
+        ),
+    ],
+    [
+      "changes are requested",
+      (scenario: Scenario) =>
+        scenario.reviews.push(
+          createReview(3, scenario.pullRequest.headRefOid, {
+            author: createPerson(),
+            state: "CHANGES_REQUESTED",
+          }),
+        ),
+    ],
+  ])("stops when %s without a new commit", (_name, change) => {
+    const { scenario, merge, run, getWrites, output } = setUp();
+    let reads = 0;
+    const replaced: RunGh = (args, input) => {
+      if (args.some((arg) => arg.includes("mergeCommit")) && ++reads === 2) {
+        change(scenario);
+      }
+      return run(args, input);
+    };
 
     expect(merge({}, replaced)).toBe(1);
-    expect(reads).toBe(2);
+    expect(output()).toContain("changed while being checked");
     expect(getWrites()).toEqual([]);
   });
 
@@ -269,6 +325,7 @@ describe("merging", () => {
 
 describe("unreadable data", () => {
   const paths = [
+    "check-suites",
     "files",
     "compare",
     "git/trees",
@@ -314,6 +371,15 @@ describe("unreadable data", () => {
       "unexpected data at data.repository.pullRequest.mergeable",
     );
     expect(getWrites()).toEqual([]);
+  });
+
+  it("refuses more check suites than the list of runs covers", () => {
+    const { merge, output } = setUp((scenario) => {
+      scenario.checkSuites = 1000;
+    });
+
+    expect(merge()).toBe(1);
+    expect(output()).toContain("check runs may be incomplete");
   });
 
   it("refuses a truncated tree", () => {

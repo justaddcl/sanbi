@@ -2,12 +2,14 @@ import { z } from "zod";
 
 import { getMainHealth, type MainHealth } from "./checks";
 import { type GitHub } from "./github";
-import { renderRecord } from "./record";
+import { quoteBreaks, renderRecord } from "./record";
 import {
   type CallerInput,
+  checkAuthorRatings,
   checkPullRequestState,
   evaluateRules,
   type Evidence,
+  type RuleResult,
   type Source,
 } from "./rules";
 
@@ -65,23 +67,53 @@ const readMain = (github: GitHub) => {
 /** Fetches everything the rules need. One failed read does not stop the rest. */
 const gatherEvidence = (github: GitHub, number: number): Evidence => {
   const pullRequest = attempt(() => github.readPullRequest(number));
+  const main = attempt(() => readMain(github));
   return {
     pullRequest,
+    main,
     files: attempt(() => {
-      const { baseRefOid, headRefOid, changedFiles } = need(pullRequest);
+      const { headRefOid, changedFiles } = need(pullRequest);
+      const { sha } = need(main);
       return {
         files: github.readFiles(number),
         changedFiles,
-        baseTree: github.readTree(github.readMergeBase(baseRefOid, headRefOid)),
+        baseTree: github.readTree(github.readMergeBase(sha, headRefOid)),
         headTree: github.readTree(headRefOid),
+        mainTree: github.readTree(sha),
       };
     }),
     checks: attempt(() => github.readChecks(need(pullRequest).headRefOid)),
     reviews: attempt(() => github.readReviews(number)),
     edits: attempt(() => github.readEdits(number)),
     threads: attempt(() => github.readThreads(number)),
-    main: attempt(() => readMain(github)),
   };
+};
+
+const judgeAll = (github: GitHub, options: MergeOptions) => {
+  const evidence = gatherEvidence(github, options.number);
+  return { evidence, results: evaluateRules(evidence, options) };
+};
+
+const formatResult = ({ passed, rule, reason }: RuleResult) =>
+  `${passed ? "PASS  " : "REFUSE"}  ${rule}: ${reason}`;
+
+/** What differs when every rule is judged a second time, if anything does. */
+const findChange = (
+  head: string,
+  mainSha: string,
+  { evidence, results }: ReturnType<typeof judgeAll>,
+) => {
+  const { pullRequest, main } = evidence;
+  if (pullRequest.ok && pullRequest.value.headRefOid !== head) {
+    return `the head commit changed from ${head} to ${pullRequest.value.headRefOid}`;
+  }
+  if (main.ok && main.value.sha !== mainSha) {
+    return `main moved from ${mainSha} to ${main.value.sha}`;
+  }
+  const refused = results.filter(({ passed }) => !passed);
+  return refused.length > 0
+    ? `\n${refused.map(formatResult).join("\n")}\nThese changed while being checked`
+    : undefined;
 };
 
 /** Looks again at what could have moved while the rules were being checked. */
@@ -105,8 +137,10 @@ const findLastMinuteChange = (
   if (latest.value.mainSha !== mainSha) {
     return `main moved from ${mainSha} to ${latest.value.mainSha}`;
   }
-  const state = checkPullRequestState(pullRequest);
-  return state.passed ? undefined : state.reason;
+  return [
+    checkPullRequestState(pullRequest),
+    checkAuthorRatings(pullRequest),
+  ].find(({ passed }) => !passed)?.reason;
 };
 
 export type MergeOptions = CallerInput & { number: number; dryRun: boolean };
@@ -118,29 +152,38 @@ export const mergePullRequest = (
   log: Log,
 ): number => {
   const { number, dryRun, breaksConfirmed } = options;
-  const evidence = gatherEvidence(github, number);
-  const results = evaluateRules(evidence, options);
-  for (const { rule, passed, reason } of results) {
-    log(`${passed ? "PASS  " : "REFUSE"}  ${rule}: ${reason}`);
+  const first = judgeAll(github, options);
+  for (const result of first.results) {
+    log(formatResult(result));
   }
 
-  const refused = results.filter(({ passed }) => !passed).length;
-  const { pullRequest, main } = evidence;
+  const refused = first.results.filter(({ passed }) => !passed).length;
+  const { pullRequest, main } = first.evidence;
   if (refused > 0 || !pullRequest.ok || !main.ok) {
     log(
-      `Not merged: ${refused} of ${results.length} rules do not hold for #${number}.`,
+      `Not merged: ${refused} of ${first.results.length} rules do not hold for #${number}.`,
     );
     return MERGE_EXIT_CODES.notMerged;
   }
   const head = pullRequest.value.headRefOid;
   if (dryRun) {
+    if (breaksConfirmed?.trim()) {
+      log(
+        `A merge would publish this on the pull request:\n${quoteBreaks(breaksConfirmed)}`,
+      );
+    }
     log(
       `Dry run: every rule holds, so #${number} would be squash merged at ${head}. Nothing was merged.`,
     );
     return MERGE_EXIT_CODES.merged;
   }
 
-  const change = findLastMinuteChange(github, number, head, main.value.sha);
+  // Reading takes a while, and threads, reviews, checks and ratings can all
+  // change without a new commit. Judge everything again before merging.
+  const second = judgeAll(github, options);
+  const change =
+    findChange(head, main.value.sha, second) ??
+    findLastMinuteChange(github, number, head, main.value.sha);
   if (change) {
     log(`Not merged: ${change}. Run the command again.`);
     return MERGE_EXIT_CODES.notMerged;
@@ -166,7 +209,7 @@ export const mergePullRequest = (
   const record = renderRecord({
     head,
     mergeCommit: mergeCommit.oid,
-    results,
+    results: second.results,
     breaksConfirmed,
   });
   const comment = attempt(() => github.comment(number, record));

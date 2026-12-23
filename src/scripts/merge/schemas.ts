@@ -11,7 +11,6 @@ export const pullRequestSchema = z.object({
   state: z.enum(["OPEN", "CLOSED", "MERGED"]),
   isDraft: z.boolean(),
   baseRefName: z.string(),
-  baseRefOid: shaSchema,
   headRefOid: shaSchema,
   isCrossRepository: z.boolean(),
   headRepository: z.object({ nameWithOwner: z.string() }).nullable(),

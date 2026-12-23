@@ -31,7 +31,6 @@ export const createPullRequest = (
   state: "OPEN",
   isDraft: false,
   baseRefName: "main",
-  baseRefOid: createSha(),
   headRefOid: createSha(),
   isCrossRepository: false,
   headRepository: { nameWithOwner: REPOSITORY_NAME },
@@ -130,13 +129,15 @@ export const createFileChanges = (
   status: ChangedFile["status"] = "modified",
 ) => {
   const unchanged = createTreeEntry(faker.system.filePath().slice(1));
+  const baseTree =
+    status === "added"
+      ? [unchanged]
+      : [unchanged, ...paths.map((path) => createTreeEntry(path))];
   return {
     files: paths.map((filename): ChangedFile => ({ filename, status })),
     changedFiles: paths.length,
-    baseTree:
-      status === "added"
-        ? [unchanged]
-        : [unchanged, ...paths.map((path) => createTreeEntry(path))],
+    baseTree,
     headTree: [unchanged, ...paths.map((path) => createTreeEntry(path))],
+    mainTree: [...baseTree],
   };
 };

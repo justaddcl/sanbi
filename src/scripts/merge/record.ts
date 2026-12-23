@@ -5,7 +5,7 @@ import { redact, REDACTED } from "../verify/report";
  * The repository is public. Removes credentials, addresses and home folders from
  * the caller's text, and keeps it from being read as Markdown or mentions.
  */
-const quote = (text: string) =>
+export const quoteBreaks = (text: string) =>
   [
     "```text",
     redact(text.trim())
@@ -41,6 +41,8 @@ export const renderRecord = ({
         ? `- **${rule}.** Reported by the caller below. The command cannot check it.`
         : `- **${rule}.** ${reason}`,
     ),
-    ...(text ? ["", "Deliberate breaks, as reported:", "", quote(text)] : []),
+    ...(text
+      ? ["", "Deliberate breaks, as reported:", "", quoteBreaks(text)]
+      : []),
   ].join("\n");
 };

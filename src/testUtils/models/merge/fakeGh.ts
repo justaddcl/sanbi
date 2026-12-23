@@ -25,6 +25,7 @@ export const createScenario = () => {
     mergeBase: createSha(),
     mainSha: createSha(),
     mergeCommit: createSha(),
+    checkSuites: 1,
     headChecks: createPassingChecks(),
     mainChecks: createPassingChecks(),
     reviews: [createReview(2, head)],
@@ -66,8 +67,14 @@ const answerRest = (scenario: Scenario, path: string): unknown => {
   if (route === `git/trees/${pullRequest.headRefOid}?recursive=1`) {
     return tree(scenario.headTree);
   }
+  if (route === `git/trees/${mainSha}?recursive=1`) {
+    return tree(scenario.mainTree);
+  }
   if (route === "git/ref/heads/main") {
     return { object: { sha: mainSha } };
+  }
+  if (/^commits\/\w+\/check-suites\?/.test(route)) {
+    return { total_count: scenario.checkSuites };
   }
   const [, sha, kind] =
     /^commits\/(\w+)\/(check-runs|statuses)\?/.exec(route) ?? [];

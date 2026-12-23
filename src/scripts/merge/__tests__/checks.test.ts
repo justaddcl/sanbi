@@ -82,6 +82,22 @@ describe("required checks", () => {
     ).toBe(true);
   });
 
+  it("treats a status that differs only in case as the same check", () => {
+    const checks = createPassingChecks();
+    checks.statuses.push(
+      createStatus({
+        context: required.toUpperCase(),
+        state: "failure",
+        id: Number.MAX_SAFE_INTEGER,
+      }),
+    );
+
+    expect(checkRequiredChecks(checks).reason).toContain(
+      `${required} is failure`,
+    );
+    expect(getMainHealth(createSha(), checks).state).toBe("broken");
+  });
+
   it("refuses when a status succeeds and a check run of its name fails", () => {
     const checks = createPassingChecks();
     checks.runs.push(createCheckRun({ name: required, conclusion: "failure" }));

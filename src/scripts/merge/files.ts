@@ -38,9 +38,10 @@ export type FileChanges = {
   files: ChangedFile[];
   /** How many files GitHub says the pull request changes. */
   changedFiles: number;
-  /** The tree where the branch left main, and the tree of the head commit. */
+  /** The trees where the branch left main, of the head commit, and of main now. */
   baseTree: TreeEntry[];
   headTree: TreeEntry[];
+  mainTree: TreeEntry[];
 };
 
 const indexTree = (tree: TreeEntry[]) =>
@@ -50,11 +51,24 @@ const indexTree = (tree: TreeEntry[]) =>
       .map((entry) => [entry.path, entry]),
   );
 
+const isSameEntry = (a: TreeEntry | undefined, b: TreeEntry | undefined) =>
+  a?.sha === b?.sha && a?.mode === b?.mode;
+
+const listDirectories = (tree: TreeEntry[]) =>
+  new Set(tree.filter(({ type }) => type === "tree").map(({ path }) => path));
+
+const getParents = (path: string) =>
+  path
+    .split("/")
+    .slice(0, -1)
+    .map((_, index, parts) => parts.slice(0, index + 1).join("/"));
+
 export const checkFiles = ({
   files,
   changedFiles,
   baseTree,
   headTree,
+  mainTree,
 }: FileChanges): Verdict => {
   if (files.length === 0 || files.length !== changedFiles) {
     return refuse(
@@ -63,6 +77,9 @@ export const checkFiles = ({
   }
   const base = indexTree(baseTree);
   const head = indexTree(headTree);
+  const main = indexTree(mainTree);
+  const baseDirectories = listDirectories(baseTree);
+  const mainDirectories = listDirectories(mainTree);
 
   const problems = files.flatMap((file) => {
     const { filename, status } = file;
@@ -83,6 +100,18 @@ export const checkFiles = ({
     if (status === "added" ? before : before?.mode !== REGULAR_FILE_MODE) {
       return [`${filename} changes its type or mode`];
     }
+    // A merge follows files and folders that main has moved, so the change
+    // could land on a path that is not on the list.
+    if (
+      !isSameEntry(main.get(filename), before) ||
+      getParents(filename).some(
+        (parent) => baseDirectories.has(parent) && !mainDirectories.has(parent),
+      )
+    ) {
+      return [
+        `${filename} or its folder has changed on main since the branch left it, so update the branch`,
+      ];
+    }
     return [];
   });
   if (problems.length > 0) {
@@ -92,9 +121,7 @@ export const checkFiles = ({
   // The list is fetched separately from the commits, so hold them to each other.
   const listed = new Set(files.map(({ filename }) => filename));
   const differing = [...new Set([...base.keys(), ...head.keys()])].filter(
-    (path) =>
-      base.get(path)?.sha !== head.get(path)?.sha ||
-      base.get(path)?.mode !== head.get(path)?.mode,
+    (path) => !isSameEntry(base.get(path), head.get(path)),
   );
   if (
     listed.size !== files.length ||

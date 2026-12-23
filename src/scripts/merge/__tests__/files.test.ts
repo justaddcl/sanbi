@@ -119,6 +119,35 @@ describe("changed files", () => {
     expect(checkFiles(changes).reason).toContain("changes its type or mode");
   });
 
+  it.each([
+    ["moved it", "modified"],
+    ["changed it", "modified"],
+    ["added the same path", "added"],
+  ] as const)("refuses a file when main has %s", (name, status) => {
+    const path = createDocPath();
+    const changes = createFileChanges([path], status);
+    const others = changes.mainTree.filter((entry) => entry.path !== path);
+    changes.mainTree =
+      name === "moved it" ? others : [...others, createTreeEntry(path)];
+
+    expect(checkFiles(changes).reason).toContain("changed on main");
+  });
+
+  it("refuses a new file when main has moved its folder", () => {
+    const path = createDocPath();
+    const changes = createFileChanges([path], "added");
+    const folder = createTreeEntry(path.slice(0, path.lastIndexOf("/")), {
+      mode: "040000",
+      type: "tree",
+    });
+    changes.baseTree.push(folder);
+    changes.headTree.push(folder);
+
+    expect(checkFiles(changes).reason).toContain("changed on main");
+    changes.mainTree.push(folder);
+    expect(checkFiles(changes).passed).toBe(true);
+  });
+
   it("refuses a list shorter than GitHub's count", () => {
     const changes = createFileChanges();
     changes.changedFiles += 1;

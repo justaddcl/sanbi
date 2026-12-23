@@ -4,7 +4,9 @@ import { type MergeOptions } from "./merge";
 
 export const USAGE = `Usage:
   pnpm merge:sanbi <pr> --risk low --blast-radius low [--breaks-confirmed "<what was broken and that it reported FAILED>"] [--dry-run]
-  pnpm merge:sanbi --check-main`;
+  pnpm merge:sanbi --check-main
+
+The --breaks-confirmed text is posted on the public pull request.`;
 
 export type Command =
   | { kind: "check-main" }
