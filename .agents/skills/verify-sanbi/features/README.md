@@ -47,6 +47,7 @@ Keep implementation details out of the map.
 - [Reorder, move and remove songs in a set](set-song-actions.md) covers the choices offered, each change, cancelling a removal, and what is stored.
 - [Create a song](create-song.md) covers the form, required fields, saving, search, and cancelling.
 - [Song resources](song-resources.md) covers viewing, linking, editing and unlinking, the empty state, and suggested names.
+- [Duplicate a set](duplicate-set.md) covers the form, cancelling, and what the copy and the source hold.
 - [Create a team](create-team.md) covers the form, a taken name, and what the new owner can do.
 - [Permissions](permissions.md) covers what a member is refused, and what an admin or owner can do, with sets, songs and sections.
 - [Organization separation](organization-separation.md) covers links, search and requests aimed at another organization.
