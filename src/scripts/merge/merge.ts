@@ -230,12 +230,20 @@ export const mergePullRequest = (
 };
 
 export const reportMainHealth = (github: GitHub, log: Log): number => {
-  const main = attempt(() => readMain(github));
+  const main = attempt(() => ({
+    ...readMain(github),
+    latestSha: github.readMainSha(),
+  }));
   if (!main.ok) {
     log(`main could not be read: ${main.error}`);
     return MAIN_EXIT_CODES.unread;
   }
-  const { state, reason } = getMainHealth(main.value.sha, main.value.checks);
+  const { sha, checks, latestSha } = main.value;
+  if (latestSha !== sha) {
+    log(`main is waiting: it moved from ${sha} to ${latestSha}`);
+    return MAIN_EXIT_CODES.waiting;
+  }
+  const { state, reason } = getMainHealth(sha, checks);
   log(`main is ${state}: ${reason}`);
   return MAIN_EXIT_CODES[state];
 };

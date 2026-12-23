@@ -248,6 +248,17 @@ describe("deliberate breaks", () => {
     );
   });
 
+  it.each(["\u001b[2K", "\b", "\u202e"])(
+    "refuses the hidden character in %j",
+    (hidden) => {
+      const text = `removed the guard${hidden}, reported FAILED`;
+
+      expect(checkBreaks(asFiles(createTestPath()), text).reason).toContain(
+        "hidden control character",
+      );
+    },
+  );
+
   it("allows 300 characters and refuses 301", () => {
     const files = asFiles(createTestPath());
 

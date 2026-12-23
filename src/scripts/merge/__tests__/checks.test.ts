@@ -12,7 +12,7 @@ import {
   getMainHealth,
 } from "../checks";
 import { REQUIRED_CHECKS } from "../policy";
-import { type Checks } from "../schemas";
+import { type CheckRun, type Checks } from "../schemas";
 
 const [required] = REQUIRED_CHECKS;
 
@@ -146,6 +146,35 @@ describe("other checks", () => {
     checks.statuses.push(status);
 
     expect(checkOtherChecks(checks).reason).toContain(status.context);
+  });
+
+  describe("when one check ran twice on the commit", () => {
+    const older = createCheckRun({ id: 1, check_suite: { id: 1 } });
+    const newer = { ...older, id: 2, check_suite: { id: 2 } };
+    const judge = (...runs: CheckRun[]) =>
+      checkOtherChecks({ ...createPassingChecks(), runs }).passed;
+
+    it("lets a retry replace the earlier run in its suite", () => {
+      const retry = { ...newer, check_suite: older.check_suite };
+
+      expect(judge({ ...older, conclusion: "failure" }, retry)).toBe(true);
+      expect(judge(older, { ...retry, conclusion: "failure" })).toBe(false);
+    });
+
+    it.each([
+      { status: "in_progress", conclusion: null },
+      { status: "completed", conclusion: "failure" },
+    ] as const)(
+      "still counts an older run in another suite ($status, $conclusion)",
+      (result) => {
+        expect(judge({ ...older, ...result }, newer)).toBe(false);
+      },
+    );
+
+    it("ignores a cancelled run only when a newer one replaced it", () => {
+      expect(judge({ ...older, conclusion: "cancelled" }, newer)).toBe(true);
+      expect(judge(older, { ...newer, conclusion: "cancelled" })).toBe(false);
+    });
   });
 });
 

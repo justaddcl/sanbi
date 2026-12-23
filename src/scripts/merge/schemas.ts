@@ -94,6 +94,7 @@ export const checkRunSchema = z.object({
     ])
     .nullable(),
   app: z.object({ slug: z.string() }).nullable(),
+  check_suite: z.object({ id: z.number().int() }).nullable(),
 });
 
 export const statusSchema = z.object({

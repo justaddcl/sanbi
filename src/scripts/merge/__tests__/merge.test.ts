@@ -627,6 +627,20 @@ describe("check-main", () => {
     expect(output()).toContain(scenario.mainSha);
   });
 
+  it("waits when main moves while its checks are being read", () => {
+    const { run, log, output } = setUp();
+    const moved = createSha();
+    let reads = 0;
+    const replaced = intercept(run, (args) =>
+      args[1]?.endsWith("git/ref/heads/main") && ++reads > 1
+        ? JSON.stringify({ object: { sha: moved } })
+        : undefined,
+    );
+
+    expect(reportMainHealth(createGitHub(replaced), log)).toBe(2);
+    expect(output()).toContain(`to ${moved}`);
+  });
+
   it("has its own exit code when main cannot be read", () => {
     const { run, log, output } = setUp();
     const replaced = intercept(run, () => fail("HTTP 401"));

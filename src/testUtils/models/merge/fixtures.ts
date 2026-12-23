@@ -89,6 +89,7 @@ export const createCheckRun = (
   status: "completed",
   conclusion: "success",
   app: { slug: faker.lorem.slug() },
+  check_suite: { id: createNumber() },
   ...overrides,
 });
 

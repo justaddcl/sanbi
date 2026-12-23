@@ -1,5 +1,5 @@
 import { pass, refuse, REQUIRED_CHECKS, type Verdict } from "./policy";
-import { type Checks } from "./schemas";
+import { type CheckRun, type Checks } from "./schemas";
 
 type Result = {
   name: string;
@@ -23,23 +23,42 @@ const getStatusName = (context: string) =>
     (required) => required.toLowerCase() === context.toLowerCase(),
   ) ?? context;
 
+const getCheckName = ({ app, name }: CheckRun) =>
+  JSON.stringify([app?.slug, name]);
+
+/**
+ * A retry replaces the earlier run in its suite. The same check in another
+ * suite still counts, except one that was cancelled to make way for a newer one.
+ */
+const keepCurrentRuns = (runs: CheckRun[]) => {
+  const current = keepLatest(runs, (run) =>
+    JSON.stringify([getCheckName(run), run.check_suite?.id]),
+  );
+  return current.filter(
+    (run) =>
+      run.conclusion !== "cancelled" ||
+      !current.some(
+        (other) =>
+          getCheckName(other) === getCheckName(run) && other.id > run.id,
+      ),
+  );
+};
+
 /** Check runs and commit statuses are separate APIs, so read both. */
 const getLatestResults = ({ runs, statuses }: Checks): Result[] => [
-  ...keepLatest(runs, ({ app, name }) => JSON.stringify([app?.slug, name])).map(
-    ({ name, status, conclusion }): Result => {
-      if (status !== "completed") {
-        return { name, outcome: "pending", detail: status };
-      }
-      return {
-        name,
-        outcome:
-          conclusion === "success" || conclusion === "skipped"
-            ? conclusion
-            : "failed",
-        detail: conclusion ?? "without a conclusion",
-      };
-    },
-  ),
+  ...keepCurrentRuns(runs).map(({ name, status, conclusion }): Result => {
+    if (status !== "completed") {
+      return { name, outcome: "pending", detail: status };
+    }
+    return {
+      name,
+      outcome:
+        conclusion === "success" || conclusion === "skipped"
+          ? conclusion
+          : "failed",
+      detail: conclusion ?? "without a conclusion",
+    };
+  }),
   ...keepLatest(statuses, ({ context }) => context.toLowerCase()).map(
     ({ context, state }): Result => ({
       name: getStatusName(context),

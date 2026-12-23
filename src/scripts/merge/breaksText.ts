@@ -2,6 +2,8 @@ import { redact } from "../verify/report";
 
 const MAX_LENGTH = 300;
 const LINE_BREAK = /[\n\r\v\f\u0085\u2028\u2029]/;
+/** Control and format characters can make a terminal show other text. */
+const HIDDEN_CHARACTER = /[\p{Cc}\p{Cf}]/u;
 
 /** Shapes beyond those that `redact` already knows. */
 const CREDENTIAL_SHAPES = [
@@ -32,6 +34,9 @@ const CREDENTIAL_SHAPES = [
 export const findUnpublishableText = (text: string) => {
   if (LINE_BREAK.test(text)) {
     return "it has a line break, so write one short statement rather than pasting output";
+  }
+  if (HIDDEN_CHARACTER.test(text)) {
+    return "it has a hidden control character, so what you see may not be what is posted";
   }
   if (text.length > MAX_LENGTH) {
     return `it is ${text.length} characters, over ${MAX_LENGTH}, so write one short statement rather than pasting output`;
