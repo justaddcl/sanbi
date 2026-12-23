@@ -11,6 +11,17 @@ import { organizationMemberships, users } from "@server/db/schema";
 jest.mock("@clerk/nextjs/server", () => ({ auth: jest.fn() }));
 jest.mock("superjson", () => ({ __esModule: true, default: {} }));
 jest.mock("@/server/db", () => ({ db: {} }));
+// The real logger, writing to memory so that a test can read what it logged.
+jest.mock("pino", () => {
+  const pino = jest.requireActual<(...args: unknown[]) => unknown>("pino");
+  return {
+    __esModule: true,
+    default: (options: unknown) =>
+      pino(options, { write: (line: string) => mockLogLines.push(line) }),
+  };
+});
+
+const mockLogLines: string[] = [];
 
 const user = createUserFixture();
 const otherUser = createUserFixture();
@@ -56,14 +67,6 @@ const queries = [
   },
 ];
 
-beforeEach(() => {
-  jest.spyOn(console, "log").mockImplementation(() => undefined);
-});
-
-afterEach(() => {
-  jest.restoreAllMocks();
-});
-
 describe.each(queries)("$name", ({ read, findFirst, ownFilter, ownRecord }) => {
   it("returns the signed-in user's own record", async () => {
     const db = createDb();
@@ -87,5 +90,17 @@ describe.each(queries)("$name", ({ read, findFirst, ownFilter, ownRecord }) => {
     });
 
     expect(findFirst(db)).not.toHaveBeenCalled();
+  });
+
+  it("does not log a refused ID", async () => {
+    mockLogLines.length = 0;
+
+    await expect(
+      read(createCaller(createDb()), otherUser.id),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+
+    const logged = mockLogLines.join("");
+    expect(logged).toContain("tRPC procedure failed");
+    expect(logged).not.toContain(otherUser.id);
   });
 });
