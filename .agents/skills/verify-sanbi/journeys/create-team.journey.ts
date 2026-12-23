@@ -63,7 +63,16 @@ test("a new user creates a team and owns it", async ({ page, proof }) => {
   await proof.check("create-team-save", async () => {
     await fillForm(page);
     await proof.capture("filled form");
+    // Holds the request, to show that it cannot be sent twice.
+    let sendRequest: (() => void) | undefined;
+    const held = new Promise<void>((resolve) => (sendRequest = resolve));
+    await page.route(/organization\.create/, async (route) => {
+      await held;
+      await route.continue();
+    });
     await getSubmit(page).click();
+    await expect(getSubmit(page)).toBeDisabled();
+    sendRequest?.();
     await expect(
       page.getByRole("heading", { name: "Upcoming sets" }),
     ).toBeVisible({ timeout: 30_000 });

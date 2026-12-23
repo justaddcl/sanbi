@@ -45,11 +45,15 @@ export const CreateTeamForm: React.FC = () => {
   const apiUtils = trpc.useUtils();
   const createOrganizationMutation = trpc.organization.create.useMutation();
   const {
-    formState: { isDirty, isSubmitting, isValid },
+    formState: { isDirty, isValid },
     setError,
   } = createTeamForm;
 
-  const shouldSubmitBeDisabled = !isDirty || !isValid || isSubmitting;
+  // A second submit would drop the first one's redirect to the new team.
+  const isCreatingTeam =
+    createOrganizationMutation.isPending ||
+    createOrganizationMutation.isSuccess;
+  const shouldSubmitBeDisabled = !isDirty || !isValid || isCreatingTeam;
 
   const handleCreateTeamSubmit = (formValues: CreateTeamFormFields) => {
     createOrganizationMutation.mutate(formValues, {
@@ -121,7 +125,7 @@ export const CreateTeamForm: React.FC = () => {
           )}
         />
         <Button
-          isLoading={isSubmitting}
+          isLoading={isCreatingTeam}
           disabled={shouldSubmitBeDisabled}
           type="submit"
         >

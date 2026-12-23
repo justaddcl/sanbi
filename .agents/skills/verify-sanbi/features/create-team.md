@@ -27,7 +27,7 @@ Run `pnpm verify:sanbi check create-team`. It performs these steps.
 
 - **Open the form.** Go to `/`. The URL becomes `/create-team` and `Team name *` appears.
 - **Fill it in wrongly.** Fill `Team name *` with one letter and leave `Team URL *`. `Team name must be at least 2 characters` appears and `Create team` stays disabled.
-- **Create the team.** Fill both fields and choose `Create team`. `Upcoming sets` appears at the new team's address. The database has one member, who is the owner.
+- **Create the team.** Fill both fields and choose `Create team`. The button is disabled while the request runs, so it cannot be sent twice. `Upcoming sets` appears at the new team's address. The database has one member, who is the owner.
 - **Act as the owner.** Create a song, then choose `Open actions menu` and `Archive`. `Song has been archived` appears and the database agrees.
 - **Use a taken name.** Fill in `E2E Stoneway` with a new URL and choose `Create team`. The form stays open and no team is created.
 - **Proof.** Each step saves a screenshot and an ARIA snapshot at both sizes.
