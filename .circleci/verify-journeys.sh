@@ -16,14 +16,21 @@ pnpm verify:sanbi start > >(tee "$log") 2>&1 &
 start_pid=$!
 
 cleanup() {
+  local status=$?
   # A start that already exited has cleaned up after itself. Running stop then
   # could end a run that this script did not start.
   if kill -0 "$start_pid" 2>/dev/null; then
-    pnpm verify:sanbi stop || true
+    # A failed journey keeps its own exit code. After a pass, a failed cleanup
+    # must still fail the run.
+    pnpm verify:sanbi stop || {
+      echo "The app or its database was not cleaned up."
+      [[ "$status" -ne 0 ]] || status=1
+    }
     kill "$start_pid" 2>/dev/null || true
     wait "$start_pid" || true
   fi
   rm -f "$log"
+  exit "$status"
 }
 trap cleanup EXIT
 
