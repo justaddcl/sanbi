@@ -98,6 +98,19 @@ describe("required checks", () => {
     expect(getMainHealth(createSha(), checks).state).toBe("broken");
   });
 
+  it("lets a later status replace one that differs only in case", () => {
+    const checks = replaceRequired(
+      createStatus({
+        context: required.toUpperCase(),
+        state: "failure",
+        id: 1,
+      }),
+      createStatus({ context: required, state: "success", id: 2 }),
+    );
+
+    expect(checkRequiredChecks(checks).passed).toBe(true);
+  });
+
   it("refuses when a status succeeds and a check run of its name fails", () => {
     const checks = createPassingChecks();
     checks.runs.push(createCheckRun({ name: required, conclusion: "failure" }));
