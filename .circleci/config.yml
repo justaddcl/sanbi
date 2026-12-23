@@ -31,6 +31,23 @@ commands:
           paths:
             - .pnpm-store
 
+  wait_for_postgres:
+    steps:
+      - run:
+          name: Wait for Postgres
+          command: |
+            for _ in {1..30}; do
+              if timeout 1 bash -c "</dev/tcp/localhost/5432" >/dev/null 2>&1; then
+                exit 0
+              fi
+
+              echo "Waiting for Postgres..."
+              sleep 1
+            done
+
+            echo "Timed out waiting for Postgres"
+            exit 1
+
 jobs:
   lint:
     executor: node-executor
@@ -72,20 +89,7 @@ jobs:
           name: Install Playwright browsers
           command: |
             pnpm exec playwright install --with-deps chromium webkit
-      - run:
-          name: Wait for Postgres
-          command: |
-            for _ in {1..30}; do
-              if timeout 1 bash -c "</dev/tcp/localhost/5432" >/dev/null 2>&1; then
-                exit 0
-              fi
-
-              echo "Waiting for Postgres..."
-              sleep 1
-            done
-
-            echo "Timed out waiting for Postgres"
-            exit 1
+      - wait_for_postgres
       - run:
           name: Push E2E schema
           command: |
@@ -113,9 +117,68 @@ jobs:
       - store_artifacts:
           path: test-results
 
+  # Proves every mapped feature with the verify-sanbi journeys. It needs the
+  # same Clerk variables as e2e_test. Its logs and artifacts are public.
+  verify_journeys:
+    # Each container starts its own app and checks a share of the features.
+    parallelism: 3
+    # next dev and Chromium need about 5 GB, which is more than medium has.
+    resource_class: large
+    docker:
+      - image: node:24.1.0
+      - image: cimg/postgres:16.4
+        environment:
+          POSTGRES_USER: sanbi
+          POSTGRES_HOST_AUTH_METHOD: trust
+    steps:
+      - setup
+      - run:
+          # The evidence records uncommitted files, and this one is CI's own.
+          name: Ignore the package store
+          command: |
+            echo ".pnpm-store/" >> .git/info/exclude
+      - run:
+          name: Install Playwright browser
+          command: |
+            pnpm exec playwright install --with-deps chromium
+      - wait_for_postgres
+      - run:
+          name: Create the E2E environment file
+          command: |
+            clerk_env="CLERK_PUBLISHABLE_KEY CLERK_SECRET_KEY E2E_CLERK_USER_EMAIL E2E_CLERK_USER_ID NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY"
+            missing_e2e_env=""
+            for env_var in $clerk_env; do
+              if [ -z "${!env_var}" ]; then
+                missing_e2e_env="$missing_e2e_env $env_var"
+              fi
+            done
+
+            if [ -n "$missing_e2e_env" ]; then
+              echo "Verification journeys cannot run because required Clerk environment variables are not configured:$missing_e2e_env"
+              exit 1
+            fi
+
+            umask 077
+            {
+              echo "DATABASE_URL=postgresql://sanbi@localhost:5432/sanbi_e2e"
+              echo "POSTGRES_URL=postgresql://sanbi@localhost:5432/sanbi_e2e"
+              echo "SANBI_E2E=1"
+              for env_var in $clerk_env; do
+                printf "%s='%s'\n" "$env_var" "${!env_var}"
+              done
+            } > .env.e2e
+      - run:
+          name: Verify every mapped feature
+          command: |
+            bash .circleci/verify-journeys.sh
+      - store_artifacts:
+          path: .e2e-runs/public
+          destination: verify-sanbi
+
 workflows:
   validation:
     jobs:
       - lint
       - unit_test
       - e2e_test
+      - verify_journeys

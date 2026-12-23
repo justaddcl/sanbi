@@ -33,6 +33,10 @@ if (
   throw new Error("Run journeys with pnpm verify:sanbi check <feature>.");
 }
 
+// Recordings are for people watching a proof. CircleCI runs the same checks
+// without them.
+const recording = !process.env.CI;
+
 export default defineConfig({
   testDir: "./journeys",
   testMatch: /.*\.journey\.ts/,
@@ -40,7 +44,9 @@ export default defineConfig({
   workers: 1,
   forbidOnly: true,
   quiet: true,
-  reporter: [["list"]],
+  reporter: recording
+    ? [["list"]]
+    : [["../../../src/scripts/verify/ciReporter.ts"]],
   timeout: 240_000,
   // The dev server compiles a page the first time it is opened.
   expect: { timeout: 15_000 },
@@ -56,14 +62,20 @@ export default defineConfig({
     name,
     use: {
       ...getViewportOptions(name),
-      video: {
-        mode: "on",
-        size: viewports[name],
-        // Outlines and names each target before the action. The label is gone
-        // again before the action happens, so screenshots never include it.
-        show: { actions: { duration: 1_000, position: "top", fontSize: 16 } },
-      },
-      // Leaves time to see what each action did.
+      video: recording
+        ? {
+            mode: "on",
+            size: viewports[name],
+            // Outlines and names each target before the action. The label is
+            // gone again before the action happens, so screenshots never
+            // include it.
+            show: {
+              actions: { duration: 1_000, position: "top", fontSize: 16 },
+            },
+          }
+        : "off",
+      // Leaves time to see what each action did. CircleCI keeps it too, because
+      // a journey can depend on the pause.
       launchOptions: { slowMo: 800 },
     },
   })),
