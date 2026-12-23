@@ -5,7 +5,7 @@ This directory is the maintained source for verifying what Sanbi users can do. R
 ## Baseline preconditions
 
 - `pnpm verify:sanbi start` is running for this worktree, and `pnpm verify:sanbi doctor` passes.
-- The user is an admin of the `E2E Stoneway` organization. A journey can make them a member instead with `test.use({ role: "member" })`.
+- The user is an admin of the `E2E Stoneway` organization. A journey can make them a member or owner instead with `test.use({ role: "member" })`.
 - `E2E Riverside` is a second organization that the user does not belong to. Everything in it has `Riverside` in its name.
 - Every journey starts by resetting the database to `src/server/db/seed-e2e.ts`. Anything you added by hand is lost when you run a check.
 - Never drive an app that this worktree did not start.
@@ -46,5 +46,6 @@ Keep implementation details out of the map.
 - [Add a song to a set](add-song-to-set.md) covers all five entry points, cancelling, and what is stored.
 - [Create a song](create-song.md) covers the form, required fields, saving, search, and cancelling.
 - [Song resources](song-resources.md) covers viewing, linking, editing and unlinking, the empty state, and suggested names.
-- [Permissions](permissions.md) covers what a member is refused and an admin can do with sets, songs and sections.
+- [Create a team](create-team.md) covers the form, a taken name, and what the new owner can do.
+- [Permissions](permissions.md) covers what a member is refused, and what an admin or owner can do, with sets, songs and sections.
 - [Organization separation](organization-separation.md) covers links, search and requests aimed at another organization.

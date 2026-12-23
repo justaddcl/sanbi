@@ -27,6 +27,8 @@ export type SetActionsMenuProps = {
   setId: string;
   organizationId: string;
   archived: boolean;
+  /** can the user archive, restore and delete this set? */
+  canUseAdminActions: boolean;
   setIsAddSectionDialogOpen: Dispatch<SetStateAction<boolean>>;
   align?: DropdownMenuContentProps["align"];
   side?: DropdownMenuContentProps["side"];
@@ -37,6 +39,7 @@ export const SetActionsMenu: React.FC<SetActionsMenuProps> = ({
   setId,
   organizationId,
   archived,
+  canUseAdminActions,
   setIsAddSectionDialogOpen,
   align,
   side,
@@ -151,29 +154,33 @@ export const SetActionsMenu: React.FC<SetActionsMenuProps> = ({
             setIsDuplicatingSet(true);
           }}
         />
-        {archived ? (
-          <ActionMenuItem
-            icon="BoxArrowUp"
-            label="Unarchive set"
-            onClick={unarchiveSet}
-          />
-        ) : (
-          <ActionMenuItem
-            icon="Archive"
-            label="Archive set"
-            onClick={archiveSet}
-          />
+        {canUseAdminActions && (
+          <>
+            {archived ? (
+              <ActionMenuItem
+                icon="BoxArrowUp"
+                label="Unarchive set"
+                onClick={unarchiveSet}
+              />
+            ) : (
+              <ActionMenuItem
+                icon="Archive"
+                label="Archive set"
+                onClick={archiveSet}
+              />
+            )}
+            <DropdownMenuSeparator />
+            <ActionMenuItem
+              icon="Trash"
+              label="Delete set"
+              destructive
+              onClick={() => {
+                setIsSetActionsMenuOpen(false);
+                setIsConfirmationDialogOpen(true);
+              }}
+            />
+          </>
         )}
-        <DropdownMenuSeparator />
-        <ActionMenuItem
-          icon="Trash"
-          label="Delete set"
-          destructive
-          onClick={() => {
-            setIsSetActionsMenuOpen(false);
-            setIsConfirmationDialogOpen(true);
-          }}
-        />
       </ActionMenu>
       <AlertDialog
         open={isConfirmationDialogOpen}
@@ -184,7 +191,7 @@ export const SetActionsMenu: React.FC<SetActionsMenuProps> = ({
             <AlertDialogTitle className="text-lg font-semibold">
               Are you sure you want to delete this set?
             </AlertDialogTitle>
-            <AlertDialogDescription className="text-sm text-muted-foreground">
+            <AlertDialogDescription className="text-muted-foreground text-sm">
               This can&apos;t be undone and will permanently delete this set. If
               you&apos;re not sure, consider archiving it instead.
             </AlertDialogDescription>

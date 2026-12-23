@@ -23,6 +23,7 @@ import { ArchivedBanner } from "@modules/shared/components";
 import { type ConfigureSongForSetProps } from "@modules/songs/components/ConfigureSongForSet/ConfigureSongForSet";
 import { SongSearchDialog } from "@modules/songs/components/SongSearchDialog";
 import { logger } from "@lib/loggers/logger";
+import { hasAdminPermissions } from "@lib/permissions/hasAdminPermissions";
 import { trpc } from "@lib/trpc";
 
 type SearchParamsRecord = Record<string, string | string[] | undefined>;
@@ -183,6 +184,7 @@ export default function SetListPage({
               setId={params.setId}
               organizationId={userMembership.organizationId}
               archived={setData.isArchived ?? false}
+              canUseAdminActions={hasAdminPermissions(userMembership)}
               setIsAddSectionDialogOpen={setIsAddSectionDialogOpen}
               setIsEditingSetDetails={setIsEditingSetDetails}
               align="end"

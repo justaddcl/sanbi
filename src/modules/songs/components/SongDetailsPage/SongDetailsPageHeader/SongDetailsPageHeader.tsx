@@ -11,6 +11,7 @@ import { HStack } from "@components/HStack";
 import { SongDetailsPageName } from "@modules/songs/components";
 import { SongActionsMenu } from "@modules/songs/components/SongActionsMenu";
 import { AddSongToSetDialog } from "@modules/songs/forms/AddSongToSet/components/AddSongToSetDialog";
+import { hasAdminPermissions } from "@lib/permissions/hasAdminPermissions";
 import { trpc } from "@lib/trpc";
 import { type UserData } from "@lib/types/api";
 import { type AppRouter } from "@server/api/root";
@@ -83,6 +84,7 @@ export const SongDetailsPageHeader: React.FC<SongDetailsPageHeaderProps> = ({
           songId={song.id}
           organizationId={userMembership.organizationId}
           archived={song.isArchived}
+          canUseAdminActions={hasAdminPermissions(userMembership)}
           setIsEditingName={setIsEditingName}
         />
       </HStack>
