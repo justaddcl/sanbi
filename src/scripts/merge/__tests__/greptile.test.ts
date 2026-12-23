@@ -119,6 +119,48 @@ describe("score", () => {
     expect(checkGreptileScore(edits, head).reason).toContain("deleted");
   });
 
+  // Greptile's edit saves the whole description, with whatever its author
+  // had already written there.
+  it.each([
+    ["a whole section", passing],
+    ["a bare score", "<!-- greptile_confidence_score:5 -->"],
+    [
+      "a reviewed commit",
+      `Last reviewed commit: [x](https://github.com/justaddcl/sanbi/commit/${head})`,
+    ],
+  ])(
+    "refuses when Greptile carried along %s the author planted",
+    (_n, text) => {
+      const real = createGreptileSection(head, 3);
+      const edits = [
+        createEdit(1, text, person),
+        createEdit(2, `${text}\n\n${real}`),
+      ];
+
+      expect(checkGreptileScore(edits, head).passed).toBe(false);
+    },
+  );
+
+  it("refuses a second reviewed commit line inside the section", () => {
+    const planted = passing.replace(
+      "<sub>",
+      `Last reviewed commit: ${earlier}\n<sub>`,
+    );
+
+    expect(checkGreptileScore([createEdit(1, planted)], head).passed).toBe(
+      false,
+    );
+  });
+
+  it("says both when the score is low and for an earlier push", () => {
+    const edits = [createEdit(1, createGreptileSection(earlier, 4))];
+
+    const { reason } = checkGreptileScore(edits, head);
+
+    expect(reason).toContain("scored it 4");
+    expect(reason).toContain(earlier);
+  });
+
   const withoutScore = passing.replace(/<!-- greptile_confidence.*-->/, "");
   const withoutCommit = passing.replace(/<sub>.*<\/sub>/, "");
 

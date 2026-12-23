@@ -12,6 +12,7 @@ const SECTION_OPEN = "<!-- greptile_comment -->";
 const SECTION_CLOSE = "<!-- /greptile_comment -->";
 const SECTION = new RegExp(`${SECTION_OPEN}[\\s\\S]*?${SECTION_CLOSE}`, "g");
 const SCORE = /<!-- greptile_confidence_score:(\d+) -->/g;
+const REVIEWED = "Last reviewed commit:";
 /** The footer of Greptile's section, on one line. */
 const FOOTER = /^<sub>Reviews \(\d+\).*Last reviewed commit:.*$/gm;
 const COMMIT_LINK = new RegExp(
@@ -102,15 +103,20 @@ export const checkGreptileScore = (edits: Edit[], head: string): Verdict => {
       "Greptile's newest edit does not hold exactly one section with one score",
     );
   }
-  if (score !== GREPTILE_PASSING_SCORE) {
-    return refuse(`Greptile scored it ${score}, not ${GREPTILE_PASSING_SCORE}`);
-  }
   const [reviewed, ...otherReviewed] = getReviewedCommits(section);
-  if (!reviewed || otherReviewed.length > 0) {
-    return refuse("Greptile's section does not name one reviewed commit");
+  if (!reviewed || otherReviewed.length > 0 || count(text, REVIEWED) !== 1) {
+    return refuse(
+      "Greptile's newest edit does not name exactly one reviewed commit in its section",
+    );
   }
-  if (reviewed !== head) {
-    return refuse(`the score is for ${reviewed}, not the head commit ${head}`);
+  const problems = [
+    score !== GREPTILE_PASSING_SCORE &&
+      `Greptile scored it ${score}, not ${GREPTILE_PASSING_SCORE}`,
+    reviewed !== head &&
+      `the score is for ${reviewed}, not the head commit ${head}`,
+  ].filter((problem) => typeof problem === "string");
+  if (problems.length > 0) {
+    return refuse(problems.join("; "));
   }
   // Greptile could carry over text that someone else had already changed.
   const first = versions.find((edit) => claimsPassingScore(edit, head));
