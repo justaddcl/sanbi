@@ -3,11 +3,7 @@ import { TRPCError } from "@trpc/server";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 
-import {
-  authedProcedure,
-  createTRPCRouter,
-  publicProcedure,
-} from "@server/api/trpc";
+import { authedProcedure, createTRPCRouter } from "@server/api/trpc";
 import { userPreferences, users } from "@server/db/schema";
 import { type NewUser } from "@/lib/types";
 
@@ -32,9 +28,6 @@ export const userRouter = createTRPCRouter({
         },
       });
     }),
-  getAll: publicProcedure.query(({ ctx }) => {
-    return ctx.db.query.users.findMany();
-  }),
   createMe: authedProcedure.mutation(async ({ ctx }) => {
     ctx.logger.info("Creating a user based on authed user");
     const { userId } = ctx.auth;
