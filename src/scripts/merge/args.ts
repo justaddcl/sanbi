@@ -6,7 +6,9 @@ export const USAGE = `Usage:
   pnpm merge:sanbi <pr> --risk low --blast-radius low [--breaks-confirmed "<what was broken and that it reported FAILED>"] [--dry-run]
   pnpm merge:sanbi --check-main
 
-The --breaks-confirmed text is posted on the public pull request.`;
+The --breaks-confirmed text is posted on the public pull request.
+--check-main exits 0 for healthy, 1 for broken, 2 for waiting and 3 when it
+cannot be read. Do not add -s to pnpm, which turns every failure into 1.`;
 
 export type Command =
   | { kind: "check-main" }

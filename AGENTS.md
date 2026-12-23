@@ -69,7 +69,7 @@ See the [Sanbi V0 PRD](PRD_V0.md) for the product scope and acceptance criteria.
 - Only the managing agent runs it, never the author of the PR. Run it from an up to date checkout of `main`, so that the PR being merged cannot change the command.
 - Read the diff first and pass your own ratings, `--risk low --blast-radius low`. When a test or journey changed, add `--breaks-confirmed "<what was broken and that it reported FAILED>"`, which is posted publicly. Try `--dry-run` first.
 - If it refuses, fix the cause the normal way or leave the PR to a person. Never merge another way, and never edit a description, rating or review state to get a pass.
-- After a merge, run `pnpm merge:sanbi --check-main`. While it says `waiting`, check again later. If it says `broken`, tell the maintainer.
+- After a merge, run `pnpm merge:sanbi --check-main`. While it says `waiting`, check again later. If it says `broken`, tell the maintainer. Do not add `-s` to pnpm, which turns every failing exit code into 1.
 
 ## Review Conventions
 
