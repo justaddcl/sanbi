@@ -44,6 +44,7 @@
     "test:e2e:reuse": "tsx ./src/scripts/e2e.ts reuse",
     "test:watch": "jest --watch",
     "verify:sanbi": "tsx ./src/scripts/e2e.ts verify",
+    "merge:sanbi": "tsx ./src/scripts/merge/cli.ts",
     "lint": "eslint . && tsc --noEmit --project tsconfig.json",
     "type-check": "tsc --noEmit --project tsconfig.json",
     "test:jest": "jest"
