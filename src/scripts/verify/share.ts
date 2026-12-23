@@ -151,7 +151,7 @@ const buildEvidence = (report: EvidenceReport) => {
 };
 
 /** Returns nothing for a report that an interrupted check left unfinished. */
-const readReport = async (file: string) => {
+export const readReport = async (file: string) => {
   try {
     return evidenceReportSchema.parse(JSON.parse(await readFile(file, "utf8")));
   } catch {
@@ -178,7 +178,7 @@ const findReport = async (feature: string, commit: string) => {
 };
 
 /** Text evidence is redacted, but the same words stay readable in pixels. */
-const findPrivateScreen = async (
+export const findPrivateScreen = async (
   directory: string,
   { outcomes }: EvidenceReport,
 ) => {

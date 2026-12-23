@@ -505,6 +505,7 @@ const main = async () => {
       matchesApp: (url, instance) =>
         matchesApp(url, instance, REUSE_HEALTH_CHECK_TIMEOUT_MS),
       run,
+      signal: interruption.signal,
       startManagedRun: ({ details, whenReady }) =>
         managedRun(database, fileEnv, {
           // A port copied between worktrees in .env.e2e would collide.
