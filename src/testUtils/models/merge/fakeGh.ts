@@ -1,5 +1,6 @@
 import { createSha } from "@testUtils/generators/createSha";
 
+import { type RunGit } from "@/scripts/merge/git";
 import { type RunGh } from "@/scripts/merge/github";
 import { REPOSITORY_NAME } from "@/scripts/merge/policy";
 
@@ -18,12 +19,16 @@ export const createScenario = () => {
   const pullRequest = createPullRequest();
   const head = pullRequest.headRefOid;
   const changes = createFileChanges();
+  const mainSha = createSha();
   return {
     number: createNumber(),
     pullRequest,
     ...changes,
     mergeBase: createSha(),
-    mainSha: createSha(),
+    mainSha,
+    /** What git says about the checkout that the command runs from. */
+    checkoutHead: mainSha,
+    checkoutStatus: "",
     mergeCommit: createSha(),
     checkSuites: 1,
     headChecks: createPassingChecks(),
@@ -117,6 +122,18 @@ const answerQuery = (scenario: Scenario, args: string[]) => {
   }
   return { data: { repository: { pullRequest } } };
 };
+
+/** Stands in for git in the checkout that the command runs from. */
+export const createFakeGit = (scenario: Scenario) =>
+  jest.fn<ReturnType<RunGit>, Parameters<RunGit>>(([command]) => {
+    if (command === "rev-parse") {
+      return `${scenario.checkoutHead}\n`;
+    }
+    if (command === "status") {
+      return scenario.checkoutStatus;
+    }
+    throw new Error(`Unexpected git ${command}`);
+  });
 
 /** Stands in for gh. Merging changes what later reads say, as GitHub does. */
 export const createFakeGh = (scenario: Scenario = createScenario()) => {

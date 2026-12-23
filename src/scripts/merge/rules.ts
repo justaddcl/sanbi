@@ -1,5 +1,6 @@
 import { checkMain, checkOtherChecks, checkRequiredChecks } from "./checks";
 import { checkBreaks, checkFiles, type FileChanges } from "./files";
+import { type Checkout } from "./git";
 import { checkGreptileApproval, checkGreptileScore } from "./greptile";
 import {
   BASE_BRANCH,
@@ -42,6 +43,27 @@ export const checkPullRequestState = ({
     : pass(
         `open, not a draft, into ${BASE_BRANCH} from this repository, no conflicts`,
       );
+};
+
+/**
+ * A pull request's own checkout could hold a changed copy of this command. This
+ * stops that mistake, but not someone who sets out to get around the rule.
+ */
+export const checkCheckout = (
+  { head, changes }: Checkout,
+  mainSha: string,
+): Verdict => {
+  const problems = [
+    head !== mainSha &&
+      `the command is running from ${head}, not ${BASE_BRANCH} at ${mainSha}`,
+    changes.length > 0 &&
+      `its checkout has uncommitted changes to ${changes.map((change) => change.slice(3)).join(", ")}`,
+  ].filter((problem) => typeof problem === "string");
+  return problems.length > 0
+    ? refuse(
+        `${problems.join("; ")}; run it from an up to date checkout of ${BASE_BRANCH}`,
+      )
+    : pass(`running from ${BASE_BRANCH} at ${head} with no local changes`);
 };
 
 export type Ratings = { risk?: string; blastRadius?: string };
@@ -109,6 +131,7 @@ export type Source<Value> =
   | { ok: false; error: string };
 
 export type Evidence = {
+  checkout: Source<Checkout>;
   pullRequest: Source<PullRequest>;
   files: Source<FileChanges>;
   checks: Source<Checks>;
@@ -132,9 +155,19 @@ const judge = <Value>(
 
 /** Every rule is judged, so that one run shows everything that is wrong. */
 export const evaluateRules = (
-  { pullRequest, files, checks, reviews, edits, threads, main }: Evidence,
+  evidence: Evidence,
   input: CallerInput,
 ): RuleResult[] => {
+  const {
+    checkout,
+    pullRequest,
+    files,
+    checks,
+    reviews,
+    edits,
+    threads,
+    main,
+  } = evidence;
   const judgeHead = <Value>(
     source: Source<Value>,
     decide: (value: Value, head: string) => Verdict,
@@ -143,6 +176,12 @@ export const evaluateRules = (
       judge(source, (value) => decide(value, headRefOid)),
     );
   const rules: [string, Verdict][] = [
+    [
+      "Command checkout",
+      judge(main, ({ sha }) =>
+        judge(checkout, (value) => checkCheckout(value, sha)),
+      ),
+    ],
     ["Pull request", judge(pullRequest, checkPullRequestState)],
     ["Your ratings", checkCallerRatings(input)],
     ["Author's ratings", judge(pullRequest, checkAuthorRatings)],

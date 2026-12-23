@@ -1,4 +1,5 @@
 import { type Command, parseCommand, USAGE } from "./args";
+import { createRunGit } from "./git";
 import { createGitHub, runGh } from "./github";
 import { mergePullRequest, reportMainHealth } from "./merge";
 
@@ -15,9 +16,12 @@ const main = (args: string[]) => {
     return USAGE_EXIT_CODE;
   }
   const github = createGitHub(runGh);
-  return command.kind === "check-main"
-    ? reportMainHealth(github, log)
-    : mergePullRequest(github, command.options, log);
+  if (command.kind === "check-main") {
+    return reportMainHealth(github, log);
+  }
+  // The checkout that holds this code, wherever it was started from.
+  const git = createRunGit(import.meta.dirname);
+  return mergePullRequest(github, git, command.options, log);
 };
 
 process.exitCode = main(process.argv.slice(2));

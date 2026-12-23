@@ -12,9 +12,29 @@ import {
   checkAuthorRatings,
   checkCallerRatings,
   checkChangeRequests,
+  checkCheckout,
   checkPullRequestState,
   checkThreads,
 } from "../rules";
+
+describe("command checkout", () => {
+  const main = createSha();
+
+  it("passes at main with no local changes", () => {
+    expect(checkCheckout({ head: main, changes: [] }, main).passed).toBe(true);
+  });
+
+  it("says both when it is elsewhere and changed", () => {
+    const head = createSha();
+    const path = "package.json";
+
+    const verdict = checkCheckout({ head, changes: [` M ${path}`] }, main);
+
+    expect(verdict.passed).toBe(false);
+    expect(verdict.reason).toContain(head);
+    expect(verdict.reason).toContain(`changes to ${path}`);
+  });
+});
 
 describe("pull request state", () => {
   it("passes an open pull request from this repository", () => {

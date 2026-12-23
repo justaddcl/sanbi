@@ -66,8 +66,9 @@ See the [Sanbi V0 PRD](PRD_V0.md) for the product scope and acceptance criteria.
 ## Merging
 
 - A person merges, or asks for the merge. The one exception is `pnpm merge:sanbi <pr>`, which is the only way an agent may merge without being asked. It takes only changes to docs, tests and `verify-sanbi` maps and journeys.
-- Only the managing agent runs it, never the author of the PR. Run it from an up to date checkout of `main`, so that the PR being merged cannot change the command.
-- Read the diff first and pass your own ratings, `--risk low --blast-radius low`. When a test or journey changed, add `--breaks-confirmed "<what was broken and that it reported FAILED>"`, which is posted publicly. Try `--dry-run` first.
+- Only the managing agent runs it, never the author of the PR.
+- Run it from an up to date checkout of `main`. It refuses unless that checkout is at the newest `main`, with no local changes to `src/scripts/`, `package.json` or the lockfile. This stops mistakes, such as running a PR's own copy of the command, not an agent that sets out to get around it.
+- Read the diff first and pass your own ratings, `--risk low --blast-radius low`. When a test or journey changed, add `--breaks-confirmed "<what was broken and that it reported FAILED>"`. It is posted publicly, so write one line of at most 300 characters in your own words, never pasted output. Try `--dry-run` first.
 - If it refuses, fix the cause the normal way or leave the PR to a person. Never merge another way, and never edit a description, rating or review state to get a pass.
 - After a merge, run `pnpm merge:sanbi --check-main`. While it says `waiting`, check again later. If it says `broken`, tell the maintainer. Do not add `-s` to pnpm, which turns every failing exit code into 1.
 

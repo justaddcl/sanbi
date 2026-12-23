@@ -1,4 +1,6 @@
 /** @jest-environment node */
+import { faker } from "@faker-js/faker";
+import { createSha } from "@testUtils/generators/createSha";
 import {
   createDocPath,
   createFileChanges,
@@ -195,6 +197,71 @@ describe("deliberate breaks", () => {
     expect(verdict.passed).toBe(true);
     expect(verdict.reason).toContain("cannot check");
     expect(verdict.reason).toContain(text);
+  });
+
+  // Built here, so that no token is written into the repository.
+  const letters = (length: number) => faker.string.alphanumeric(length);
+  const upper = (length: number) =>
+    faker.string.alphanumeric({ length, casing: "upper" });
+
+  it.each([
+    ["a GitHub personal token", `ghp_${letters(36)}`],
+    ["a GitHub OAuth token", `gho_${letters(36)}`],
+    ["a GitHub user token", `ghu_${letters(36)}`],
+    ["a GitHub server token", `ghs_${letters(36)}`],
+    ["a GitHub refresh token", `ghr_${letters(36)}`],
+    ["a fine grained GitHub token", `github_pat_${letters(22)}_${letters(59)}`],
+    ["an AWS key ID", `AKIA${upper(16)}`],
+    ["a temporary AWS key ID", `ASIA${upper(16)}`],
+    ["an AWS secret key", `aws_secret_access_key=${letters(40)}`],
+    ["a Slack bot token", `xoxb-${letters(12)}-${letters(24)}`],
+    ["a Slack app token", `xapp-1-${letters(24)}`],
+    ["a Slack webhook", `https://hooks.slack.com/services/${letters(24)}`],
+    ["a Clerk key", `sk_test_${letters(24)}`],
+    ["a JWT", `eyJ${letters(12)}.${letters(12)}.${letters(12)}`],
+    ["a database password", `postgres://${letters(6)}@localhost/sanbi`],
+    ["a password in a link", `https://me:${letters(12)}@example.com`],
+    ["a signed link", `https://example.com/file?sig=${letters(24)}`],
+    ["an API key", `sk-ant-${letters(32)}`],
+    ["a webhook secret", `whsec_${letters(32)}`],
+    ["an npm token", `npm_${letters(36)}`],
+    ["a bearer header", `Bearer ${letters(32)}`],
+    ["a private key", "-----BEGIN RSA PRIVATE KEY-----"],
+    ["a token assignment", `VERCEL_TOKEN=${letters(24)}`],
+  ])("refuses %s, without repeating it", (_name, secret) => {
+    const text = `removed the guard with ${secret}, reported FAILED`;
+
+    for (const path of [createTestPath(), createDocPath()]) {
+      const verdict = checkBreaks(asFiles(path), text);
+
+      expect(verdict.passed).toBe(false);
+      expect(verdict.reason).toContain("shaped like a credential");
+      expect(verdict.reason).not.toContain(secret);
+    }
+  });
+
+  it.each(["\n", "\r", "\u2028"])("refuses a line break, %j", (lineBreak) => {
+    const text = `removed the guard${lineBreak}reported FAILED`;
+
+    expect(checkBreaks(asFiles(createTestPath()), text).reason).toContain(
+      "line break",
+    );
+  });
+
+  it("allows 300 characters and refuses 301", () => {
+    const files = asFiles(createTestPath());
+
+    expect(checkBreaks(files, "a".repeat(300)).passed).toBe(true);
+    expect(checkBreaks(files, "a".repeat(301)).reason).toContain("over 300");
+  });
+
+  it.each([
+    "removed the password check in signIn, reported FAILED",
+    "made getToken() return undefined; the journey reported FAILED",
+    "dropped the ghp_ pattern and the xoxb- pattern, reported FAILED",
+    `reverted ${createSha()}, see https://github.com/justaddcl/sanbi/pull/1, FAILED`,
+  ])("allows an ordinary statement: %s", (text) => {
+    expect(checkBreaks(asFiles(createTestPath()), text).passed).toBe(true);
   });
 
   it("does not ask when only docs changed", () => {

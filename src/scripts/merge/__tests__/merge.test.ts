@@ -1,6 +1,10 @@
 /** @jest-environment node */
 import { createSha } from "@testUtils/generators/createSha";
-import { createFakeGh, type Scenario } from "@testUtils/models/merge/fakeGh";
+import {
+  createFakeGh,
+  createFakeGit,
+  type Scenario,
+} from "@testUtils/models/merge/fakeGh";
 import {
   createCheckRun,
   createDocPath,
@@ -27,6 +31,7 @@ const PAGE_SIZE = 100;
 const setUp = (change: (scenario: Scenario) => void = () => undefined) => {
   const gh = createFakeGh();
   change(gh.scenario);
+  const git = createFakeGit(gh.scenario);
   const lines: string[] = [];
   const log = (line: string) => {
     lines.push(line);
@@ -34,6 +39,7 @@ const setUp = (change: (scenario: Scenario) => void = () => undefined) => {
   const merge = (options: Partial<MergeOptions> = {}, run: RunGh = gh.run) =>
     mergePullRequest(
       createGitHub(run),
+      git,
       {
         number: gh.scenario.number,
         dryRun: false,
@@ -45,7 +51,7 @@ const setUp = (change: (scenario: Scenario) => void = () => undefined) => {
     );
   const output = () => lines.join("\n");
   const refusals = () => lines.filter((line) => line.startsWith("REFUSE"));
-  return { ...gh, merge, log, output, refusals };
+  return { ...gh, git, merge, log, output, refusals };
 };
 
 /** A gh that answers differently for the calls that `replace` picks out. */
@@ -98,6 +104,7 @@ describe("merging", () => {
     expect(record).toContain("risk low and blast radius low");
     expect(output()).toContain(`as ${mergeCommit}`);
     for (const name of [
+      "Command checkout",
       "Pull request",
       "Your ratings",
       "Author's ratings",
@@ -163,6 +170,22 @@ describe("merging", () => {
     merge({ dryRun: true, breaksConfirmed: `${address} reported FAILED` });
 
     expect(output()).toContain("```text\n[redacted] reported FAILED\n```");
+  });
+
+  it.each([
+    [true, "a dry run"],
+    [false, "a merge"],
+  ])("refuses a credential in the breaks text, dry run %s (%s)", (dryRun) => {
+    const { merge, output, getWrites } = setUp();
+    const token = `ghp_${createSha()}`;
+
+    expect(merge({ dryRun, breaksConfirmed: `${token} reported FAILED` })).toBe(
+      1,
+    );
+
+    expect(output()).toContain("shaped like a credential");
+    expect(output()).not.toContain(token);
+    expect(getWrites()).toEqual([]);
   });
 
   it("changes nothing on a dry run", () => {
@@ -320,6 +343,87 @@ describe("merging", () => {
     expect(merge({}, replaced)).toBe(4);
     expect(output()).toContain(scenario.mergeCommit);
     expect(output()).toContain("by hand");
+  });
+});
+
+describe("the checkout the command runs from", () => {
+  it("asks git with exactly these arguments, before and again", () => {
+    const { merge, git } = setUp();
+    const calls = [
+      [["rev-parse", "HEAD"]],
+      [
+        [
+          "status",
+          "--porcelain",
+          "--untracked-files=all",
+          "--",
+          ":(top)src/scripts/",
+          ":(top)package.json",
+          ":(top)pnpm-lock.yaml",
+        ],
+      ],
+    ];
+
+    expect(merge()).toBe(0);
+
+    expect(git.mock.calls).toEqual([...calls, ...calls]);
+  });
+
+  it("refuses another branch on a dry run and still judges the rest", () => {
+    const head = createSha();
+    const { scenario, merge, refusals, output, getWrites } = setUp(
+      (scenario) => {
+        scenario.checkoutHead = head;
+      },
+    );
+
+    expect(merge({ dryRun: true })).toBe(1);
+
+    expect(refusals()).toEqual([
+      expect.stringContaining(
+        `running from ${head}, not main at ${scenario.mainSha}`,
+      ),
+    ]);
+    expect(output()).toContain("PASS    Main: ");
+    expect(getWrites()).toEqual([]);
+  });
+
+  it("refuses local changes to the command", () => {
+    const path = "src/scripts/merge/rules.ts";
+    const { merge, refusals, getWrites } = setUp((scenario) => {
+      scenario.checkoutStatus = ` M ${path}\n`;
+    });
+
+    expect(merge()).toBe(1);
+    expect(refusals()).toEqual([expect.stringContaining(path)]);
+    expect(getWrites()).toEqual([]);
+  });
+
+  it("stops when the checkout changes before the merge", () => {
+    const { scenario, merge, run, getWrites, output } = setUp();
+    let reads = 0;
+    const replaced: RunGh = (args, input) => {
+      if (args.some((arg) => arg.includes("mergeCommit")) && ++reads === 2) {
+        scenario.checkoutStatus = "?? src/scripts/merge/extra.ts\n";
+      }
+      return run(args, input);
+    };
+
+    expect(merge({}, replaced)).toBe(1);
+    expect(output()).toContain("REFUSE  Command checkout");
+    expect(getWrites()).toEqual([]);
+  });
+
+  it.each([
+    ["git failing", () => fail("fatal: not a git repository")],
+    ["an unexpected answer", () => "HEAD\n"],
+  ])("refuses with %s", (_name, answer) => {
+    const { merge, git, output, getWrites } = setUp();
+    git.mockImplementation(answer);
+
+    expect(merge()).toBe(1);
+    expect(output()).toContain("Command checkout: could not be read");
+    expect(getWrites()).toEqual([]);
   });
 });
 

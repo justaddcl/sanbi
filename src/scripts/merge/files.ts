@@ -1,3 +1,4 @@
+import { findUnpublishableText } from "./breaksText";
 import { pass, refuse, type Verdict } from "./policy";
 import { type ChangedFile, type TreeEntry } from "./schemas";
 
@@ -143,6 +144,14 @@ export const checkBreaks = (
   files: ChangedFile[],
   breaksConfirmed: string | undefined,
 ): Verdict => {
+  // Judged whenever it is given, because a merge would post it.
+  const problem =
+    breaksConfirmed === undefined
+      ? undefined
+      : findUnpublishableText(breaksConfirmed);
+  if (problem) {
+    return refuse(`--breaks-confirmed cannot be used: ${problem}`);
+  }
   const tests = files.filter((file) =>
     getPaths(file).some((path) => TEST_OR_JOURNEY.test(path)),
   );

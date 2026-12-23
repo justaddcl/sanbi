@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { getMainHealth, type MainHealth } from "./checks";
+import { readCheckout, type RunGit } from "./git";
 import { type GitHub } from "./github";
 import { quoteBreaks, renderRecord } from "./record";
 import {
@@ -65,10 +66,15 @@ const readMain = (github: GitHub) => {
 };
 
 /** Fetches everything the rules need. One failed read does not stop the rest. */
-const gatherEvidence = (github: GitHub, number: number): Evidence => {
+const gatherEvidence = (
+  github: GitHub,
+  git: RunGit,
+  number: number,
+): Evidence => {
   const pullRequest = attempt(() => github.readPullRequest(number));
   const main = attempt(() => readMain(github));
   return {
+    checkout: attempt(() => readCheckout(git)),
     pullRequest,
     main,
     files: attempt(() => {
@@ -89,8 +95,8 @@ const gatherEvidence = (github: GitHub, number: number): Evidence => {
   };
 };
 
-const judgeAll = (github: GitHub, options: MergeOptions) => {
-  const evidence = gatherEvidence(github, options.number);
+const judgeAll = (github: GitHub, git: RunGit, options: MergeOptions) => {
+  const evidence = gatherEvidence(github, git, options.number);
   return { evidence, results: evaluateRules(evidence, options) };
 };
 
@@ -148,11 +154,12 @@ export type MergeOptions = CallerInput & { number: number; dryRun: boolean };
 /** Merges the pull request only if every rule holds. Returns the exit code. */
 export const mergePullRequest = (
   github: GitHub,
+  git: RunGit,
   options: MergeOptions,
   log: Log,
 ): number => {
   const { number, dryRun, breaksConfirmed } = options;
-  const first = judgeAll(github, options);
+  const first = judgeAll(github, git, options);
   for (const result of first.results) {
     log(formatResult(result));
   }
@@ -180,7 +187,7 @@ export const mergePullRequest = (
 
   // Reading takes a while, and threads, reviews, checks and ratings can all
   // change without a new commit. Judge everything again before merging.
-  const second = judgeAll(github, options);
+  const second = judgeAll(github, git, options);
   const change =
     findChange(head, main.value.sha, second) ??
     findLastMinuteChange(github, number, head, main.value.sha);
