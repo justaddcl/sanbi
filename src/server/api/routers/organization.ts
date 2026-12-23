@@ -7,13 +7,14 @@ import {
   createTRPCRouter,
   organizationProcedure,
 } from "@server/api/trpc";
-import { organizationMemberships, organizations } from "@server/db/schema";
+import {
+  organizationMemberships,
+  organizations,
+  users,
+} from "@server/db/schema";
 import { isValidSlug } from "@/lib/string";
 import { type NewOrganization } from "@/lib/types";
-import {
-  deleteOrganizationSchema,
-  insertOrganizationSchema,
-} from "@/lib/types/zod";
+import { insertOrganizationSchema } from "@/lib/types/zod";
 
 export const organizationRouter = createTRPCRouter({
   organization: organizationProcedure.query(async ({ ctx }) => {
@@ -31,6 +32,18 @@ export const organizationRouter = createTRPCRouter({
         throw new TRPCError({
           code: "UNAUTHORIZED",
           message: "User must be signed in to create an organization",
+        });
+      }
+
+      const creator = await ctx.db.query.users.findFirst({
+        where: eq(users.id, userId),
+      });
+
+      if (!creator) {
+        ctx.logger.error(`User ${userId} does not exist`);
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: "User does not exist",
         });
       }
 
@@ -113,51 +126,29 @@ export const organizationRouter = createTRPCRouter({
 
       ctx.logger.info(`New organization`, newOrganization);
 
-      return ctx.db
-        .insert(organizations)
-        .values(newOrganization)
-        .onConflictDoNothing()
-        .returning();
-    }),
-  delete: authedProcedure
-    .input(deleteOrganizationSchema)
-    .mutation(async ({ ctx, input }) => {
-      ctx.logger.info(
-        `attempting to delete organization ${input.organizationId}`,
-      );
+      // Together, so that an organization never exists without an owner.
+      return ctx.db.transaction(async (createTransaction) => {
+        const createdOrganizations = await createTransaction
+          .insert(organizations)
+          .values(newOrganization)
+          .onConflictDoNothing()
+          .returning();
+        const [createdOrganization] = createdOrganizations;
 
-      // Only undoes a team whose first membership could not be created.
-      const existingMember =
-        await ctx.db.query.organizationMemberships.findFirst({
-          where: eq(
-            organizationMemberships.organizationId,
-            input.organizationId,
-          ),
+        if (!createdOrganization) {
+          throw new TRPCError({
+            code: "CONFLICT",
+            message: "Another team is already using this name or URL",
+          });
+        }
+
+        await createTransaction.insert(organizationMemberships).values({
+          organizationId: createdOrganization.id,
+          userId,
+          permissionType: "owner",
         });
 
-      if (existingMember) {
-        ctx.logger.error(
-          `Organization ${input.organizationId} has members and cannot be deleted`,
-        );
-        throw new TRPCError({
-          code: "FORBIDDEN",
-          message: "Not authorized to delete this organization",
-        });
-      }
-
-      const [deletedOrganization] = await ctx.db
-        .delete(organizations)
-        .where(eq(organizations.id, input.organizationId))
-        .returning();
-
-      if (deletedOrganization) {
-        ctx.logger.info(
-          `Organization, ${deletedOrganization.name} (ID: ${deletedOrganization.id}), has been deleted`,
-        );
-      } else {
-        ctx.logger.error(
-          `Organization ID ${input.organizationId} could not be deleted`,
-        );
-      }
+        return createdOrganizations;
+      });
     }),
 });

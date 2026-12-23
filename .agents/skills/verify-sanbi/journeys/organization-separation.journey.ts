@@ -3,6 +3,7 @@ import {
   e2eIds,
   e2eOtherOrganization as other,
 } from "@testUtils/e2e/fixtures";
+import { getUntypedClient } from "@trpc/client";
 import { asc, eq } from "drizzle-orm";
 
 import { db } from "@server/db";
@@ -778,15 +779,16 @@ test.describe("member", () => {
   test("a user cannot let themselves in", async ({ page, proof }) => {
     await proof.check("other-join", async () => {
       await page.goto(paths.dashboard);
-      const api = createApi(page);
+      // The API has no such requests, so its types do not know them either.
+      const api = getUntypedClient(createApi(page));
       const userId = process.env.E2E_CLERK_USER_ID!;
-      const code = "FORBIDDEN";
+      const code = "NOT_FOUND";
       await expectOtherUnchanged(() =>
         expectRefused([
           ...(["member", "admin", "owner"] as const).map((permissionType) => ({
             name: `joining as ${permissionType}`,
             send: () =>
-              api.organizationMemberships.create.mutate({
+              api.mutation("organizationMemberships.create", {
                 organizationId: other.id,
                 userId,
                 permissionType,
@@ -796,7 +798,7 @@ test.describe("member", () => {
           {
             name: "adding someone else to an organization without members",
             send: () =>
-              api.organizationMemberships.create.mutate({
+              api.mutation("organizationMemberships.create", {
                 organizationId: e2eIds.placeholderHomeOrganizationId,
                 userId: other.admin.id,
                 permissionType: "admin",
@@ -806,7 +808,7 @@ test.describe("member", () => {
           {
             name: "deleting the organization",
             send: () =>
-              api.organization.delete.mutate({ organizationId: other.id }),
+              api.mutation("organization.delete", { organizationId: other.id }),
             code,
           },
         ]),

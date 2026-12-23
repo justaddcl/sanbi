@@ -6,7 +6,6 @@ import { songNameRegex } from "@lib/constants/regex";
 import { formatNumber } from "@lib/numbers/formatNumber";
 import { sanitizeInput } from "@lib/string";
 import {
-  organizationMemberships,
   organizations,
   resources,
   sets,
@@ -45,14 +44,6 @@ export const insertOrganizationSchema = createInsertSchema(organizations, {
       message: "Team URL must be at least 2 characters",
     }),
 });
-
-export const deleteOrganizationSchema = z.object({
-  organizationId: z.uuid(),
-});
-
-export const insertOrganizationMembershipSchema = createInsertSchema(
-  organizationMemberships,
-);
 
 /**
  * Set schemas

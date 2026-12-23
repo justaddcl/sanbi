@@ -151,7 +151,7 @@ const createProof = (
 
 type JourneyOptions = {
   /** The signed-in user's role in their organization. */
-  role: "admin" | "member";
+  role: "admin" | "member" | "owner";
 };
 
 /** Every journey starts from the seeded database and a signed-in page. */

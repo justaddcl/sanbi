@@ -14,7 +14,7 @@ A user sees and changes only the sets and songs of their own organization. Links
 - `other-song-change` refuses every member request to change another organization's song, which is unchanged when opened.
 - `other-borrow` refuses to use another organization's songs, section types or tags in the user's own sets and songs.
 - `other-admin-actions` refuses to let an admin archive, restore or delete another organization's sets and songs.
-- `other-join` refuses to let a user join or delete another organization.
+- `other-join` gives a user no way to join or delete another organization.
 
 ## How to get to it (user POV)
 
@@ -45,4 +45,4 @@ Run `pnpm verify:sanbi check organization-separation`. It performs these steps.
 - Requests sent with `createApi` do not appear in the console, so the screenshot shows the result, not the attempt.
 - Add new set or song requests to the lists in the journey. Nothing finds them for you.
 - Every seeded name in the other organization contains `Riverside`, so one search of the page finds any leak.
-- Not mapped, so no report covers it: creating a team.
+- `other-join` sends requests that the API does not have. If one is added, such as for invites, give it its own check of who may join.

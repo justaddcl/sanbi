@@ -6,7 +6,7 @@ import { createUuid } from "@testUtils/generators/createUuid";
 import { and, eq } from "drizzle-orm";
 
 import { appRouter } from "@server/api/root";
-import { sets, songs } from "@server/db/schema";
+import { organizations, sets, songs } from "@server/db/schema";
 
 jest.mock("@clerk/nextjs/server", () => ({ auth: jest.fn() }));
 jest.mock("superjson", () => ({ __esModule: true, default: {} }));
@@ -39,7 +39,9 @@ const createCaller = (db: unknown) =>
     headers: new Headers(),
   } as never);
 
-const createMembership = (permissionType: "admin" | "member") =>
+type Role = "admin" | "member" | "owner";
+
+const createMembership = (permissionType: Role) =>
   createOrganizationMembershipWithOrganizationFixture({
     organizationId,
     permissionType,
@@ -73,10 +75,7 @@ describe("admin actions on sets and songs", () => {
     ["song.delete", songs, (api: Caller) => api.song.delete(songInput)],
   ] as const;
 
-  const createDb = (
-    permissionType: "admin" | "member",
-    changedRows: { id: string }[],
-  ) => {
+  const createDb = (permissionType: Role, changedRows: { id: string }[]) => {
     const where = jest.fn(() => ({
       returning: jest.fn().mockResolvedValue(changedRows),
     }));
@@ -120,6 +119,14 @@ describe("admin actions on sets and songs", () => {
     },
   );
 
+  it.each(actions)("%s is allowed for an owner", async (_name, _table, act) => {
+    const { db, where } = createDb("owner", [{ id }]);
+
+    await act(createCaller(db));
+
+    expect(where).toHaveBeenCalledTimes(1);
+  });
+
   it.each(actions)("%s is refused to a member", async (_name, _table, act) => {
     const { db, where } = createDb("member", [{ id }]);
 
@@ -131,112 +138,71 @@ describe("admin actions on sets and songs", () => {
   });
 });
 
-describe("joining an organization", () => {
-  const createDb = (existingMember?: { userId: string }) => {
-    const insert = jest.fn(() => ({
-      values: jest.fn((values: unknown) => ({
-        onConflictDoNothing: () => ({
-          returning: jest.fn().mockResolvedValue([values]),
-        }),
-      })),
-    }));
-    const lock = jest.fn().mockResolvedValue([]);
+describe("creating an organization", () => {
+  const input = { name: "New Team", slug: "new-team" };
+  const createdOrganization = { id: organizationId, ...input };
+
+  const createDb = ({
+    creator = user,
+    createdOrganizations = [createdOrganization],
+  }: {
+    creator?: typeof user | null;
+    createdOrganizations?: (typeof createdOrganization)[];
+  } = {}) => {
+    const insertedMemberships = jest.fn().mockResolvedValue(undefined);
+    const insertOutsideTransaction = jest.fn();
     const transactionDb = {
-      select: () => ({ from: () => ({ where: () => ({ for: lock }) }) }),
-      query: {
-        organizationMemberships: {
-          findFirst: jest.fn().mockResolvedValue(existingMember),
-        },
-      },
-      insert,
+      insert: (table: unknown) =>
+        table === organizations
+          ? {
+              values: () => ({
+                onConflictDoNothing: () => ({
+                  returning: jest.fn().mockResolvedValue(createdOrganizations),
+                }),
+              }),
+            }
+          : { values: insertedMemberships },
     };
     return {
-      insert,
-      lock,
+      insertedMemberships,
+      insertOutsideTransaction,
       db: {
         query: {
-          users: { findFirst: jest.fn().mockResolvedValue(user) },
-          organizations: {
-            findFirst: jest.fn().mockResolvedValue({ id: organizationId }),
-          },
-          organizationMemberships: {
-            findFirst: jest.fn().mockResolvedValue(undefined),
-          },
+          users: { findFirst: jest.fn().mockResolvedValue(creator) },
+          organizations: { findFirst: jest.fn().mockResolvedValue(undefined) },
         },
+        insert: insertOutsideTransaction,
         transaction: (callback: (transaction: unknown) => unknown) =>
           callback(transactionDb),
       },
     };
   };
-  const input = {
-    organizationId,
-    userId,
-    permissionType: "owner" as const,
-  };
 
-  it("lets the creator become the first member", async () => {
-    const { db, lock } = createDb();
+  it("makes the creator its owner in the same transaction", async () => {
+    const { db, insertedMemberships, insertOutsideTransaction } = createDb();
 
-    await expect(
-      createCaller(db).organizationMemberships.create(input),
-    ).resolves.toEqual([input]);
+    await expect(createCaller(db).organization.create(input)).resolves.toEqual([
+      createdOrganization,
+    ]);
 
-    expect(lock).toHaveBeenCalledWith("update");
+    expect(insertedMemberships).toHaveBeenCalledWith({
+      organizationId,
+      userId,
+      permissionType: "owner",
+    });
+    expect(insertOutsideTransaction).not.toHaveBeenCalled();
   });
 
   it.each([
-    ["an organization with members", input, { userId: "user_other" }],
-    [
-      "on behalf of someone else",
-      { ...input, userId: "user_other" },
-      undefined,
-    ],
-  ])("refuses joining %s", async (_name, membership, existingMember) => {
-    const { db, insert } = createDb(existingMember);
+    ["the user has no Sanbi account", { creator: null }, "BAD_REQUEST"],
+    ["someone takes the name first", { createdOrganizations: [] }, "CONFLICT"],
+  ])("adds no owner when %s", async (_name, options, code) => {
+    const { db, insertedMemberships } = createDb(options);
 
     await expect(
-      createCaller(db).organizationMemberships.create(membership),
-    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      createCaller(db).organization.create(input),
+    ).rejects.toMatchObject({ code });
 
-    expect(insert).not.toHaveBeenCalled();
-  });
-});
-
-describe("deleting an organization", () => {
-  const createDb = (existingMember?: { userId: string }) => {
-    const deleteOrganization = jest.fn(() => ({
-      where: () => ({
-        returning: jest.fn().mockResolvedValue([{ id: organizationId }]),
-      }),
-    }));
-    return {
-      deleteOrganization,
-      db: {
-        query: {
-          organizationMemberships: {
-            findFirst: jest.fn().mockResolvedValue(existingMember),
-          },
-        },
-        delete: deleteOrganization,
-      },
-    };
-  };
-
-  it("undoes a team that has no members", async () => {
-    const { db, deleteOrganization } = createDb();
-
-    await createCaller(db).organization.delete({ organizationId });
-
-    expect(deleteOrganization).toHaveBeenCalledTimes(1);
-  });
-
-  it("refuses when the organization has members", async () => {
-    const { db, deleteOrganization } = createDb({ userId });
-
-    await expect(
-      createCaller(db).organization.delete({ organizationId }),
-    ).rejects.toMatchObject({ code: "FORBIDDEN" });
-
-    expect(deleteOrganization).not.toHaveBeenCalled();
+    expect(insertedMemberships).not.toHaveBeenCalled();
   });
 });
