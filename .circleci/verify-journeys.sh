@@ -17,8 +17,6 @@ start_pid=$!
 
 cleanup() {
   local status=$?
-  # A start that already exited has cleaned up after itself. Running stop then
-  # could end a run that this script did not start.
   if kill -0 "$start_pid" 2>/dev/null; then
     # A failed journey keeps its own exit code. After a pass, a failed cleanup
     # must still fail the run.
@@ -28,6 +26,13 @@ cleanup() {
     }
     kill "$start_pid" 2>/dev/null || true
     wait "$start_pid" || true
+  else
+    # Only this script should stop the app, so an early exit fails the run even
+    # if every journey passed. Running stop here could end a run that this
+    # script did not start.
+    wait "$start_pid" || true
+    echo "The app stopped on its own. Its database may not be cleaned up."
+    [[ "$status" -ne 0 ]] || status=1
   fi
   rm -f "$log"
   exit "$status"

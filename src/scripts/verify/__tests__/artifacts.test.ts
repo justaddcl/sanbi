@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -10,6 +10,7 @@ import { REDACTED } from "../report";
 const screenshot = "desktop/example-1-failure.png";
 const snapshot = "desktop/example-1-failure.aria.txt";
 const passed = "desktop/passed-1-result.png";
+const linkTo = (file: string) => `[${file}](${file})`;
 
 describe("copyPublicEvidence", () => {
   let directory: string;
@@ -34,7 +35,10 @@ describe("copyPublicEvidence", () => {
       await writeFile(path.join(directory, file), "");
     }
     await writeFile(path.join(directory, snapshot), screenText);
-    await writeFile(path.join(directory, "report.md"), "# Example");
+    await writeFile(
+      path.join(directory, "report.md"),
+      `# Example\n${linkTo(passed)}, ${linkTo(screenshot)}`,
+    );
     await writeFile(
       path.join(directory, "report.json"),
       JSON.stringify({
@@ -56,6 +60,8 @@ describe("copyPublicEvidence", () => {
   };
 
   const isCopied = (file: string) => existsSync(path.join(target, file));
+  const readPublicReport = () =>
+    readFile(path.join(target, "report.md"), "utf8");
 
   it("keeps the report and the screens of what failed", async () => {
     await writeEvidence();
@@ -64,6 +70,26 @@ describe("copyPublicEvidence", () => {
 
     expect(["report.md", screenshot, snapshot].every(isCopied)).toBe(true);
     expect(isCopied(passed)).toBe(false);
+  });
+
+  it("links only to the screens it kept", async () => {
+    await writeEvidence();
+
+    await copyPublicEvidence(directory, target);
+
+    const report = await readPublicReport();
+    expect(report).toContain(linkTo(screenshot));
+    expect(report).toContain(passed);
+    expect(report).not.toContain(linkTo(passed));
+  });
+
+  it("fails when the report cannot be read", async () => {
+    await writeEvidence();
+    await writeFile(path.join(directory, "report.json"), "{}");
+
+    await expect(copyPublicEvidence(directory, target)).rejects.toThrow(
+      "could not be published",
+    );
   });
 
   it.each([
@@ -76,5 +102,6 @@ describe("copyPublicEvidence", () => {
 
     expect(isCopied("report.md")).toBe(true);
     expect([screenshot, snapshot].some(isCopied)).toBe(false);
+    expect(await readPublicReport()).not.toContain(linkTo(screenshot));
   });
 });
