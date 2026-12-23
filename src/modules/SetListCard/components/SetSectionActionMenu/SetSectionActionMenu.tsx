@@ -22,6 +22,7 @@ import { type SongItemWithActionsMenuProps } from "@modules/SetListCard/componen
 import { type SetSectionCardSectionProps } from "@modules/sets/components/SetSectionCard";
 import { type SwapSetSectionPositionDirection } from "@modules/setSections/api/mutations";
 import { useUserQuery } from "@modules/users/api/queries";
+import { hasAdminPermissions } from "@lib/permissions/hasAdminPermissions";
 import { trpc } from "@lib/trpc";
 
 type SetSectionActionMenuProps = {
@@ -186,6 +187,7 @@ export const SetSectionActionMenu: React.FC<SetSectionActionMenuProps> = ({
   };
 
   const isInOnlySection = isInFirstSection && isInLastSection;
+  const canDeleteSection = hasAdminPermissions(userMembership);
 
   return (
     <>
@@ -199,9 +201,9 @@ export const SetSectionActionMenu: React.FC<SetSectionActionMenuProps> = ({
           label="Change section type"
           onClick={() => setIsEditingSectionType(true)}
         />
-        <DropdownMenuSeparator />
         {!isInOnlySection && (
           <>
+            <DropdownMenuSeparator />
             {setSection.position > 1 && (
               <ActionMenuItem
                 icon="ArrowLineUp"
@@ -242,18 +244,22 @@ export const SetSectionActionMenu: React.FC<SetSectionActionMenuProps> = ({
                 }}
               />
             )}
-            <DropdownMenuSeparator />
           </>
         )}
-        <ActionMenuItem
-          icon="Trash"
-          label="Delete section"
-          destructive
-          onClick={() => {
-            setIsActionMenuOpen(false);
-            setIsConfirmationDialogOpen(true);
-          }}
-        />
+        {canDeleteSection && (
+          <>
+            <DropdownMenuSeparator />
+            <ActionMenuItem
+              icon="Trash"
+              label="Delete section"
+              destructive
+              onClick={() => {
+                setIsActionMenuOpen(false);
+                setIsConfirmationDialogOpen(true);
+              }}
+            />
+          </>
+        )}
       </ActionMenu>
       <AlertDialog
         open={isConfirmationDialogOpen}
@@ -264,17 +270,19 @@ export const SetSectionActionMenu: React.FC<SetSectionActionMenuProps> = ({
             <AlertDialogTitle className="text-lg font-semibold">
               Remove {setSection.type.name} section
             </AlertDialogTitle>
-            <AlertDialogDescription>
-              <VStack className="gap-2 text-slate-700">
-                <Text>
-                  Are you sure you want to remove the {setSection.type.name}{" "}
-                  section from this set?
-                </Text>
-                <Text>
-                  This can&apos;t be undone and you&apos;ll have to re-create
-                  this section and re-add all the songs.
-                </Text>
-              </VStack>
+            <AlertDialogDescription asChild>
+              <div>
+                <VStack className="gap-2 text-slate-700">
+                  <Text>
+                    Are you sure you want to remove the {setSection.type.name}{" "}
+                    section from this set?
+                  </Text>
+                  <Text>
+                    This can&apos;t be undone and you&apos;ll have to re-create
+                    this section and re-add all the songs.
+                  </Text>
+                </VStack>
+              </div>
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

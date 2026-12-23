@@ -18,6 +18,7 @@ import {
   getProcedureLogger,
   logger,
 } from "@lib/loggers/logger";
+import { hasAdminPermissions } from "@lib/permissions/hasAdminPermissions";
 import { db } from "@/server/db";
 
 import { organizationMemberships, organizations, users } from "../db/schema";
@@ -252,7 +253,7 @@ export const adminProcedure = organizationProcedure.use(async (opts) => {
 
   const organizationMembership = ctx.user.membership;
 
-  if (organizationMembership.permissionType !== "admin") {
+  if (!hasAdminPermissions(organizationMembership)) {
     throw new TRPCError({
       code: "FORBIDDEN",
     });

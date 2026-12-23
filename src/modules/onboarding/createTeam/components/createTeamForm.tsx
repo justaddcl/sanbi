@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import { useForm } from "react-hook-form";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@clerk/nextjs";
@@ -23,12 +24,14 @@ import { insertOrganizationSchema } from "@/lib/types/zod";
 export type CreateTeamFormFields = z.infer<typeof insertOrganizationSchema>;
 
 export const CreateTeamForm: React.FC = () => {
-  const { isSignedIn, userId } = useAuth();
+  const { isLoaded: isAuthLoaded, isSignedIn } = useAuth();
 
   const router = useRouter();
-  if (!isSignedIn) {
-    router.push("/sign-in");
-  }
+  useEffect(() => {
+    if (isAuthLoaded && !isSignedIn) {
+      router.push("/sign-in");
+    }
+  }, [isAuthLoaded, isSignedIn, router]);
 
   const createTeamForm = useForm<CreateTeamFormFields>({
     resolver: zodResolver(insertOrganizationSchema),
@@ -39,49 +42,31 @@ export const CreateTeamForm: React.FC = () => {
     mode: "onBlur",
   });
 
+  const apiUtils = trpc.useUtils();
   const createOrganizationMutation = trpc.organization.create.useMutation();
-  const deleteOrganizationMutation = trpc.organization.delete.useMutation();
-
-  const createOrganizationMembershipMutation =
-    trpc.organizationMemberships.create.useMutation({
-      onError(error, variables) {
-        deleteOrganizationMutation.mutate({
-          organizationId: variables.organizationId,
-        });
-      },
-    });
   const {
-    formState: { isDirty, isSubmitting, isValid },
+    formState: { isDirty, isValid },
     setError,
   } = createTeamForm;
 
-  const shouldSubmitBeDisabled = !isDirty || !isValid || isSubmitting;
+  // A second submit would drop the first one's redirect to the new team.
+  const isCreatingTeam =
+    createOrganizationMutation.isPending ||
+    createOrganizationMutation.isSuccess;
+  const shouldSubmitBeDisabled = !isDirty || !isValid || isCreatingTeam;
 
-  const handleCreateOrganizationMembershipSubmit = async (
-    formValues: CreateTeamFormFields,
-  ) => {
+  const handleCreateTeamSubmit = (formValues: CreateTeamFormFields) => {
     createOrganizationMutation.mutate(formValues, {
-      onSuccess(data) {
+      async onSuccess(data) {
         const [newOrganization] = data;
-
-        createOrganizationMembershipMutation.mutate(
-          {
-            organizationId: newOrganization!.id,
-            userId: userId!, // asserting userId can't be null since user would have been redirected to sign in if not already signed in
-            permissionType: "owner",
-          },
-          {
-            onSuccess(data) {
-              const [newOrganizationMembership] = data;
-              router.push(`/${newOrganizationMembership?.organizationId}`);
-            },
-          },
-        );
+        // The navigation still has the user's data from before they had a team.
+        await apiUtils.user.getUser.invalidate();
+        router.push(`/${newOrganization!.id}`);
       },
       onError(error) {
         // FIXME: migrating to zod 4 has apparently broken the form validation
         logger.info(
-          "🚀 ~ createTeamForm.tsx:80 ~ handleCreateOrganizationMembershipSubmit ~ error:",
+          "🚀 ~ createTeamForm.tsx:80 ~ handleCreateTeamSubmit ~ error:",
           JSON.stringify({ error }, null, 2),
         );
         // if (error.data?.zodError?.fieldErrors) {
@@ -108,7 +93,7 @@ export const CreateTeamForm: React.FC = () => {
     <Form {...createTeamForm}>
       <form
         onSubmit={createTeamForm.handleSubmit((formValues) =>
-          handleCreateOrganizationMembershipSubmit(formValues),
+          handleCreateTeamSubmit(formValues),
         )}
         className="m-auto flex max-w-md flex-col gap-4 rounded border border-slate-200 p-4 shadow-sm"
       >
@@ -119,7 +104,7 @@ export const CreateTeamForm: React.FC = () => {
             <FormItem>
               <FormLabel>Team name *</FormLabel>
               <FormControl>
-                <Input id="name" type="text" {...field} />
+                <Input type="text" {...field} />
               </FormControl>
               <FormMessage />
             </FormItem>
@@ -133,14 +118,14 @@ export const CreateTeamForm: React.FC = () => {
               <FormLabel>Team URL *</FormLabel>
               <FormControl>
                 {/* TODO: update onChange method to filter input for only URL-safe characters */}
-                <Input id="slug" type="text" {...field} />
+                <Input type="text" {...field} />
               </FormControl>
               <FormMessage />
             </FormItem>
           )}
         />
         <Button
-          isLoading={isSubmitting}
+          isLoading={isCreatingTeam}
           disabled={shouldSubmitBeDisabled}
           type="submit"
         >

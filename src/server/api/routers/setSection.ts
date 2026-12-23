@@ -16,7 +16,7 @@ import {
   createTRPCRouter,
   organizationProcedure,
 } from "@server/api/trpc";
-import { setSections, setSectionTypes } from "@server/db/schema";
+import { sets, setSections, setSectionTypes } from "@server/db/schema";
 
 export const setSectionRouter = createTRPCRouter({
   create: organizationProcedure
@@ -25,6 +25,44 @@ export const setSectionRouter = createTRPCRouter({
       ctx.logger.info("input:", input);
 
       const { setId, sectionTypeId, position, organizationId } = input;
+
+      const set = await ctx.db.query.sets.findFirst({
+        where: eq(sets.id, setId),
+      });
+
+      if (!set) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Cannot find the set",
+        });
+      }
+
+      if (set.organizationId !== ctx.user.membership.organizationId) {
+        throw new TRPCError({
+          code: "FORBIDDEN",
+          message: "Not authorized to update this set",
+        });
+      }
+
+      const setSectionType = await ctx.db.query.setSectionTypes.findFirst({
+        where: eq(setSectionTypes.id, sectionTypeId),
+      });
+
+      if (!setSectionType) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: "Cannot find the set section type",
+        });
+      }
+
+      if (
+        setSectionType.organizationId !== ctx.user.membership.organizationId
+      ) {
+        throw new TRPCError({
+          code: "FORBIDDEN",
+          message: "Not authorized to use this set section type",
+        });
+      }
 
       const newSetSection: NewSetSection = {
         setId,
@@ -90,7 +128,10 @@ export const setSectionRouter = createTRPCRouter({
       ctx.logger.info(`attempting to retrieve set sections for ${setId}`);
 
       const sectionsForSetData = await ctx.db.query.setSections.findMany({
-        where: eq(setSections.setId, setId),
+        where: and(
+          eq(setSections.setId, setId),
+          eq(setSections.organizationId, ctx.user.membership.organizationId),
+        ),
         orderBy: (sections, { asc }) => [asc(sections.position)],
         with: {
           type: true,
@@ -162,6 +203,15 @@ export const setSectionRouter = createTRPCRouter({
           });
         }
 
+        if (
+          setSectionType.organizationId !== ctx.user.membership.organizationId
+        ) {
+          throw new TRPCError({
+            code: "FORBIDDEN",
+            message: "Not authorized to use this set section type",
+          });
+        }
+
         await updateTransaction
           .update(setSections)
           .set({ sectionTypeId })
@@ -181,26 +231,42 @@ export const setSectionRouter = createTRPCRouter({
 
   swapWithPrevious: organizationProcedure
     .input(swapSetSectionPositionSchema)
-    .mutation(async ({ input }) => {
-      return await updateSetSectionPosition(input.setSectionId, "up");
+    .mutation(async ({ ctx, input }) => {
+      return await updateSetSectionPosition(
+        input.setSectionId,
+        ctx.user.membership.organizationId,
+        "up",
+      );
     }),
 
   swapWithNext: organizationProcedure
     .input(swapSetSectionPositionSchema)
-    .mutation(async ({ input }) => {
-      return await updateSetSectionPosition(input.setSectionId, "down");
+    .mutation(async ({ ctx, input }) => {
+      return await updateSetSectionPosition(
+        input.setSectionId,
+        ctx.user.membership.organizationId,
+        "down",
+      );
     }),
 
   moveToFirst: organizationProcedure
     .input(swapSetSectionPositionSchema)
-    .mutation(async ({ input }) => {
-      return await updateSetSectionPosition(input.setSectionId, "first");
+    .mutation(async ({ ctx, input }) => {
+      return await updateSetSectionPosition(
+        input.setSectionId,
+        ctx.user.membership.organizationId,
+        "first",
+      );
     }),
 
   moveToLast: organizationProcedure
     .input(swapSetSectionPositionSchema)
-    .mutation(async ({ input }) => {
-      return await updateSetSectionPosition(input.setSectionId, "last");
+    .mutation(async ({ ctx, input }) => {
+      return await updateSetSectionPosition(
+        input.setSectionId,
+        ctx.user.membership.organizationId,
+        "last",
+      );
     }),
 
   delete: adminProcedure

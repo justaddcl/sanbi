@@ -35,6 +35,8 @@ type SongActionsMenuProps = {
   songId: string;
   organizationId: string;
   archived: boolean;
+  /** can the user archive, restore and delete this song? */
+  canUseAdminActions: boolean;
   setIsEditingName: Dispatch<SetStateAction<boolean>>;
 };
 
@@ -42,6 +44,7 @@ export const SongActionsMenu: React.FC<SongActionsMenuProps> = ({
   songId,
   organizationId,
   archived,
+  canUseAdminActions,
   setIsEditingName,
 }) => {
   const router = useRouter();
@@ -120,25 +123,29 @@ export const SongActionsMenu: React.FC<SongActionsMenuProps> = ({
             setIsEditingName(true);
           }}
         />
-        <ActionMenuItem
-          icon={archived ? "BoxArrowUp" : "Archive"}
-          label={archived ? "Unarchive" : "Archive"}
-          onClick={() =>
-            archived
-              ? unarchiveSong(organizationId, songId)
-              : archiveSong(organizationId, songId)
-          }
-        />
-        <DropdownMenuSeparator />
-        <ActionMenuItem
-          icon="Trash"
-          label="Delete song"
-          destructive
-          onClick={() => {
-            setIsSongActionsMenuOpen(false);
-            setIsConfirmationDialogOpen(true);
-          }}
-        />
+        {canUseAdminActions && (
+          <>
+            <ActionMenuItem
+              icon={archived ? "BoxArrowUp" : "Archive"}
+              label={archived ? "Unarchive" : "Archive"}
+              onClick={() =>
+                archived
+                  ? unarchiveSong(organizationId, songId)
+                  : archiveSong(organizationId, songId)
+              }
+            />
+            <DropdownMenuSeparator />
+            <ActionMenuItem
+              icon="Trash"
+              label="Delete song"
+              destructive
+              onClick={() => {
+                setIsSongActionsMenuOpen(false);
+                setIsConfirmationDialogOpen(true);
+              }}
+            />
+          </>
+        )}
       </ActionMenu>
       <AlertDialog
         open={isConfirmationDialogOpen}
@@ -149,7 +156,7 @@ export const SongActionsMenu: React.FC<SongActionsMenuProps> = ({
             <AlertDialogTitle className="text-lg font-semibold">
               Are you sure you want to delete this song?
             </AlertDialogTitle>
-            <AlertDialogDescription className="text-sm text-muted-foreground">
+            <AlertDialogDescription className="text-muted-foreground text-sm">
               This can&apos;t be undone and will permanently delete this song.
               If you&apos;re not sure, consider archiving it instead.
             </AlertDialogDescription>

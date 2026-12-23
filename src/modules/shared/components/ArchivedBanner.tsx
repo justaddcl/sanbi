@@ -12,6 +12,7 @@ import { Button } from "@components/ui/button";
 import { HStack } from "@components/HStack";
 import { Text } from "@components/Text";
 import { VStack } from "@components/VStack";
+import { hasAdminPermissions } from "@lib/permissions/hasAdminPermissions";
 import { trpc } from "@lib/trpc";
 
 // This is needed since setting text-amber-900 on the icons doesn't seem to work
@@ -143,14 +144,16 @@ export const ArchivedBanner: React.FC<ArchivedBannerProps> = ({
                     {getArchivedBannerDescription(itemType)}
                   </Text>
                 </VStack>
-                <Button
-                  variant="link"
-                  size="sm"
-                  className="self-start p-0 text-amber-900"
-                  onClick={onCtaClick}
-                >
-                  Unarchive this {itemType}
-                </Button>
+                {hasAdminPermissions(userMembership) && (
+                  <Button
+                    variant="link"
+                    size="sm"
+                    className="self-start p-0 text-amber-900"
+                    onClick={onCtaClick}
+                  >
+                    Unarchive this {itemType}
+                  </Button>
+                )}
               </VStack>
             </AlertDescription>
           )}

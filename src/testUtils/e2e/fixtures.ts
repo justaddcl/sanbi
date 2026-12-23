@@ -120,3 +120,80 @@ export const e2eData = {
     },
   },
 } as const;
+
+/**
+ * An organization the signed-in user does not belong to. Nothing in it should
+ * ever be visible to them, or change because of them.
+ */
+export const e2eOtherOrganization = {
+  id: "20202020-2020-4020-8020-202020202020",
+  name: "E2E Riverside",
+  slug: "e2e-riverside",
+  admin: {
+    id: "user_e2e_riverside_admin",
+    email: "e2e-riverside-admin@example.com",
+    firstName: "Riverside",
+    lastName: "Admin",
+  },
+  eventType: {
+    id: "21212121-2121-4121-8121-212121212121",
+    name: "E2E Riverside Evening",
+  },
+  sectionTypes: {
+    opening: {
+      id: "22222222-0001-4222-8222-222222222222",
+      name: "E2E Riverside Opening",
+    },
+    closing: {
+      id: "22222222-0002-4222-8222-222222222222",
+      name: "E2E Riverside Closing",
+    },
+  },
+  set: {
+    id: "23232323-2323-4323-8323-232323232323",
+    date: "2099-07-04",
+    notes: "E2E Riverside private set notes.",
+  },
+  pastSet: {
+    id: "24242424-2424-4424-8424-242424242424",
+    date: "2020-01-05",
+    notes: "E2E Riverside private past set notes.",
+  },
+  sections: {
+    opening: { id: "25252525-0001-4525-8525-252525252525" },
+    closing: { id: "25252525-0002-4525-8525-252525252525" },
+    past: { id: "25252525-0003-4525-8525-252525252525" },
+  },
+  songs: {
+    first: {
+      id: "26262626-0001-4626-8626-262626262626",
+      name: "E2E Riverside Processional",
+      notes: "E2E Riverside private song notes.",
+    },
+    second: {
+      id: "26262626-0002-4626-8626-262626262626",
+      name: "E2E Riverside Refrain",
+      notes: "E2E Riverside second song notes.",
+    },
+    /** In no set, so nothing but permissions keeps it from being deleted. */
+    unused: {
+      id: "26262626-0003-4626-8626-262626262626",
+      name: "E2E Riverside Unused Song",
+      notes: "E2E Riverside unused song notes.",
+    },
+  },
+  setSectionSongs: {
+    first: { id: "27272727-0001-4727-8727-272727272727" },
+    second: { id: "27272727-0002-4727-8727-272727272727" },
+    past: { id: "27272727-0003-4727-8727-272727272727" },
+  },
+  tag: {
+    id: "28282828-2828-4828-8828-282828282828",
+    tag: "E2E Riverside Tag",
+  },
+  resource: {
+    id: "29292929-2929-4929-8929-292929292929",
+    title: "E2E Riverside Chart",
+    url: "https://example.com/e2e-riverside-chart",
+  },
+} as const;

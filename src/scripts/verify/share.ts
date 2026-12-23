@@ -241,6 +241,9 @@ const gh = (args: string[], options: { cwd?: string; input?: string } = {}) =>
     stdio: ["pipe", "pipe", "inherit"],
   });
 
+/** The most files that gh uploads with one comment. */
+const MAX_ATTACHMENTS = 50;
+
 /** Reads the ID from the end of a comment's URL. */
 const getCommentId = (text: string) => /#issuecomment-(\d+)/.exec(text)?.[1];
 
@@ -286,7 +289,7 @@ export const shareEvidence = async (
   }
 
   // gh can only upload files as part of a comment, so each feature is posted as
-  // one to get its links. The first becomes the evidence comment if there is
+  // one or more to get its links. The first becomes the evidence comment if there is
   // none yet, and the others are deleted.
   const temporaryIds: string[] = [];
   const upload = async ({
@@ -297,33 +300,43 @@ export const shareEvidence = async (
     files,
     summary,
   }: (typeof evidence)[number]): Promise<EvidenceSection> => {
-    await writeFile(path.join(directory, "comment.md"), body);
-    let output = "";
-    try {
-      output = gh(
-        [
-          "pr",
-          "comment",
-          pullRequest,
-          "--body-file",
-          "comment.md",
-          ...files.flatMap((file) => ["--attach", file]),
-        ],
-        { cwd: directory },
-      );
-    } catch (error) {
-      // gh still posts the comment when only some of the files upload.
-      output = (error as { stdout?: string }).stdout ?? "";
-      throw error;
-    } finally {
-      const id = getCommentId(output);
-      if (id) {
-        temporaryIds.push(id);
+    let linked = body;
+    for (
+      let start = 0;
+      start === 0 || start < files.length;
+      start += MAX_ATTACHMENTS
+    ) {
+      const batch = files.slice(start, start + MAX_ATTACHMENTS);
+      await writeFile(path.join(directory, "comment.md"), linked);
+      let output = "";
+      try {
+        output = gh(
+          [
+            "pr",
+            "comment",
+            pullRequest,
+            "--body-file",
+            "comment.md",
+            ...batch.flatMap((file) => ["--attach", file]),
+          ],
+          { cwd: directory },
+        );
+      } catch (error) {
+        // gh still posts the comment when only some of the files upload.
+        output = (error as { stdout?: string }).stdout ?? "";
+        throw error;
+      } finally {
+        const id = getCommentId(output);
+        if (id) {
+          temporaryIds.push(id);
+        }
       }
-    }
-    const id = getCommentId(output);
-    if (!id) {
-      throw new Error(`gh did not say where it posted ${feature}.`);
+      const id = getCommentId(output);
+      if (!id) {
+        throw new Error(`gh did not say where it posted ${feature}.`);
+      }
+      // The files in this batch are now links, and the rest are still paths.
+      linked = gh(["api", getCommentPath(id), "--jq", ".body"]).trim();
     }
     const { title, checkedAt } = report;
     return {
@@ -332,7 +345,7 @@ export const shareEvidence = async (
       summary,
       commit,
       checkedAt,
-      body: gh(["api", getCommentPath(id), "--jq", ".body"]).trim(),
+      body: linked,
     };
   };
 

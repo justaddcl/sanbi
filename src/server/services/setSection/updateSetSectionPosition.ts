@@ -1,3 +1,5 @@
+import { TRPCError } from "@trpc/server";
+
 import { type SetSection } from "@lib/types";
 
 export type SwapSetSectionPositionDirection = "first" | "up" | "down" | "last";
@@ -39,12 +41,14 @@ export type SetSectionPositionDataAccess = {
 type UpdateSetSectionPositionForSetOptions = {
   direction: SwapSetSectionPositionDirection;
   setSectionId: string;
+  userOrganizationId: string;
   setSectionPositionDataAccess: SetSectionPositionDataAccess;
 };
 
 export const updateSetSectionPositionForSet = async ({
   direction,
   setSectionId,
+  userOrganizationId,
   setSectionPositionDataAccess,
 }: UpdateSetSectionPositionForSetOptions): Promise<SwapSetSectionPositionResult> => {
   const setSection =
@@ -55,6 +59,13 @@ export const updateSetSectionPositionForSet = async ({
       success: false,
       message: "Set section not found",
     };
+  }
+
+  if (setSection.organizationId !== userOrganizationId) {
+    throw new TRPCError({
+      code: "FORBIDDEN",
+      message: "Not authorized to move this set section",
+    });
   }
 
   const { position } = setSection;

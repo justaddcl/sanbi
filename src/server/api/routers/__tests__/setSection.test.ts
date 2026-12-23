@@ -397,6 +397,114 @@ describe("setSectionRouter", () => {
     });
   });
 
+  describe("create", () => {
+    const createCreateSetSectionDb = (found: {
+      set?: { organizationId: string };
+      type?: { organizationId: string };
+    }) => {
+      const insert = jest.fn(() => ({
+        values: jest.fn((values: unknown) => ({
+          returning: jest.fn().mockResolvedValue([values]),
+        })),
+      }));
+      const db = {
+        query: {
+          organizationMemberships: {
+            findFirst: jest.fn().mockResolvedValue(membership),
+          },
+          sets: { findFirst: jest.fn().mockResolvedValue(found.set) },
+          setSectionTypes: {
+            findFirst: jest.fn().mockResolvedValue(found.type),
+          },
+          setSections: { findFirst: jest.fn() },
+        },
+        insert,
+        transaction: jest.fn(),
+        delete: jest.fn(),
+        update: jest.fn(),
+      };
+      return { db, insert };
+    };
+    const own = { organizationId };
+    const other = { organizationId: createUuid() };
+    const input = {
+      organizationId,
+      setId: createUuid(),
+      sectionTypeId: createUuid(),
+      position: 0,
+    };
+
+    it("creates a section in the organization's own set", async () => {
+      const { db } = createCreateSetSectionDb({ set: own, type: own });
+
+      await expect(createCaller(db).create(input)).resolves.toEqual([input]);
+    });
+
+    it.each([
+      ["a missing set", { type: own }, "NOT_FOUND"],
+      ["another organization's set", { set: other, type: own }, "FORBIDDEN"],
+      ["a missing section type", { set: own }, "BAD_REQUEST"],
+      [
+        "another organization's section type",
+        { set: own, type: other },
+        "FORBIDDEN",
+      ],
+    ])("rejects %s", async (_name, found, code) => {
+      const { db, insert } = createCreateSetSectionDb(found);
+
+      await expect(createCaller(db).create(input)).rejects.toMatchObject({
+        code,
+      });
+
+      expect(insert).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("changeType", () => {
+    it("rejects another organization's section type", async () => {
+      const update = jest.fn();
+      const transactionDb = {
+        query: {
+          setSections: {
+            findFirst: jest.fn().mockResolvedValue({
+              ...createSetSectionFixture({ organizationId }),
+              set: { organizationId },
+            }),
+          },
+          setSectionTypes: {
+            findFirst: jest
+              .fn()
+              .mockResolvedValue({ organizationId: createUuid() }),
+          },
+        },
+        update,
+      };
+      const db = {
+        query: {
+          organizationMemberships: {
+            findFirst: jest.fn().mockResolvedValue(membership),
+          },
+          setSections: { findFirst: jest.fn() },
+        },
+        transaction: jest.fn((callback: (transaction: unknown) => unknown) =>
+          callback(transactionDb),
+        ),
+        delete: jest.fn(),
+        update: jest.fn(),
+      };
+
+      await expect(
+        createCaller(db).changeType({
+          organizationId,
+          id: createUuid(),
+          sectionTypeId: createUuid(),
+        }),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+
+      expect(update).not.toHaveBeenCalled();
+    });
+  });
+
   describe("getSectionsForSet", () => {
     it("returns sections and songs ordered by their set positions", async () => {
       const setId = createUuid();
@@ -425,7 +533,10 @@ describe("setSectionRouter", () => {
       ).resolves.toEqual(sectionsForSet);
 
       expect(findMany).toHaveBeenCalledWith({
-        where: eq(setSections.setId, setId),
+        where: and(
+          eq(setSections.setId, setId),
+          eq(setSections.organizationId, organizationId),
+        ),
         orderBy: expect.any(Function) as unknown,
         with: {
           type: true,

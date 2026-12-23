@@ -84,6 +84,12 @@ describe("set section song mutation services", () => {
       });
       const dataAccess = createDataAccess({
         findSetSectionById: jest.fn().mockResolvedValue(setSection),
+        findSongById: jest.fn().mockResolvedValue(
+          createSongFixture({
+            id: createdSong.songId,
+            organizationId: setSection.organizationId,
+          }),
+        ),
         createSetSectionSong: jest.fn().mockResolvedValue(createdSong),
       });
 
@@ -118,6 +124,144 @@ describe("set section song mutation services", () => {
         notes: createdSong.notes,
         position: createdSong.position,
       });
+    });
+  });
+
+  describe("songs from another organization", () => {
+    it.each([
+      ["another organization's song", createSongFixture(), "FORBIDDEN"],
+      ["a missing song", null, "NOT_FOUND"],
+    ] as const)("rejects creating with %s", async (_name, song, code) => {
+      const setSection = createSetSectionFixture();
+      const dataAccess = createDataAccess({
+        findSetSectionById: jest.fn().mockResolvedValue(setSection),
+        findSongById: jest.fn().mockResolvedValue(song),
+      });
+
+      await expectTRPCErrorCode(
+        createSetSectionSongForOrganization({
+          input: {
+            organizationId: setSection.organizationId,
+            songId: createUuid(),
+            setSectionId: setSection.id,
+            key: createSongKey(),
+            position: 0,
+          },
+          userOrganizationId: setSection.organizationId,
+          setSectionSongDataAccess: dataAccess,
+        }),
+        code,
+      );
+
+      expect(dataAccess.shiftSetSectionSongPositionsFrom).not.toHaveBeenCalled();
+      expect(dataAccess.createSetSectionSong).not.toHaveBeenCalled();
+    });
+
+    it("rejects adding one while reordering", async () => {
+      const setSection = createSetSectionFixture();
+      const newSongTempId = createUuid();
+      const dataAccess = createDataAccess({
+        findSetSectionById: jest.fn().mockResolvedValue(setSection),
+        findSongById: jest.fn().mockResolvedValue(createSongFixture()),
+      });
+
+      await expectTRPCErrorCode(
+        addAndReorderSongsForOrganization({
+          input: {
+            setSectionId: setSection.id,
+            newSong: { songId: createUuid(), key: createSongKey() },
+            newSongTempId,
+            orderedSongIds: [newSongTempId],
+          },
+          userOrganizationId: setSection.organizationId,
+          setSectionSongDataAccess: dataAccess,
+        }),
+        "FORBIDDEN",
+      );
+
+      expect(dataAccess.createSetSectionSong).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [
+        "song",
+        { songId: createUuid() },
+        { findSongById: jest.fn().mockResolvedValue(createSongFixture()) },
+      ],
+      [
+        "section",
+        { setSectionId: createUuid() },
+        {
+          findSetSectionById: jest
+            .fn()
+            .mockResolvedValue(createSetSectionFixture()),
+        },
+      ],
+    ])(
+      "rejects changing a set song to another organization's %s",
+      async (_name, change, found) => {
+        const sectionSong = createSetSectionSongWithSetSectionFixture();
+        const dataAccess = createDataAccess({
+          findSetSectionSongById: jest.fn().mockResolvedValue(sectionSong),
+          ...found,
+        });
+
+        await expectTRPCErrorCode(
+          updateSetSectionSongDetailsForOrganization({
+            input: {
+              id: sectionSong.id,
+              organizationId: sectionSong.organizationId,
+              ...change,
+            },
+            userOrganizationId: sectionSong.organizationId,
+            setSectionSongDataAccess: dataAccess,
+          }),
+          "FORBIDDEN",
+        );
+
+        expect(dataAccess.updateSetSectionSong).not.toHaveBeenCalled();
+      },
+    );
+
+    it("moves only the section's own songs when reordering", async () => {
+      const setSection = createSetSectionFixture();
+      const { organizationId } = setSection;
+      const currentSong = createSetSectionSongFixture({
+        organizationId,
+        setSectionId: setSection.id,
+        position: 0,
+      });
+      const insertedSong = createSetSectionSongFixture({
+        organizationId,
+        setSectionId: setSection.id,
+      });
+      const newSongTempId = createUuid();
+      const dataAccess = createDataAccess({
+        findSetSectionById: jest.fn().mockResolvedValue(setSection),
+        findSongById: jest
+          .fn()
+          .mockResolvedValue(createSongFixture({ organizationId })),
+        findSetSectionSongsBySetSectionId: jest
+          .fn()
+          .mockResolvedValue([currentSong]),
+        createSetSectionSong: jest.fn().mockResolvedValue(insertedSong),
+      });
+
+      await addAndReorderSongsForOrganization({
+        input: {
+          setSectionId: setSection.id,
+          newSong: { songId: insertedSong.songId, key: createSongKey() },
+          newSongTempId,
+          orderedSongIds: [createUuid(), newSongTempId, currentSong.id],
+        },
+        userOrganizationId: organizationId,
+        setSectionSongDataAccess: dataAccess,
+      });
+
+      expect(dataAccess.updateSetSectionSong.mock.calls).toEqual([
+        [insertedSong.id, { position: 0 }],
+        [currentSong.id, { position: 1 }],
+      ]);
     });
   });
 
@@ -511,6 +655,12 @@ describe("set section song mutation services", () => {
         findSetSectionSongsBySetSectionId: jest
           .fn()
           .mockResolvedValue([firstSong, secondSong]),
+        findSongById: jest.fn().mockResolvedValue(
+          createSongFixture({
+            id: insertedSong.songId,
+            organizationId: setSection.organizationId,
+          }),
+        ),
         createSetSectionSong: jest.fn().mockResolvedValue(insertedSong),
       });
 
@@ -571,6 +721,12 @@ describe("set section song mutation services", () => {
         findSetSectionSongsBySetSectionId: jest
           .fn()
           .mockResolvedValue([omittedSong]),
+        findSongById: jest.fn().mockResolvedValue(
+          createSongFixture({
+            id: insertedSong.songId,
+            organizationId: setSection.organizationId,
+          }),
+        ),
         createSetSectionSong: jest.fn().mockResolvedValue(insertedSong),
       });
 

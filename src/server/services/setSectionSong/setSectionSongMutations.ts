@@ -133,6 +133,27 @@ const assertBelongsToOrganization = (
   }
 };
 
+const assertSongBelongsToOrganization = async (
+  songId: string,
+  organizationId: string,
+  setSectionSongDataAccess: SetSectionSongDataAccess,
+) => {
+  const song = await setSectionSongDataAccess.findSongById(songId);
+
+  if (!song) {
+    throw new TRPCError({
+      code: "NOT_FOUND",
+      message: "Cannot find the song",
+    });
+  }
+
+  assertBelongsToOrganization(
+    song,
+    organizationId,
+    "Not authorized to use this song",
+  );
+};
+
 export const createSetSectionSongForOrganization = async ({
   input,
   userOrganizationId,
@@ -164,6 +185,12 @@ export const createSetSectionSongForOrganization = async ({
     setSection,
     organizationId,
     "Not authorized to update this set section",
+  );
+
+  await assertSongBelongsToOrganization(
+    songId,
+    organizationId,
+    setSectionSongDataAccess,
   );
 
   await setSectionSongDataAccess.shiftSetSectionSongPositionsFrom(
@@ -347,10 +374,12 @@ export const moveSetSectionSongToAdjacentSectionForOrganization = async ({
     "Not authorized to move this set section song",
   );
 
-  const targetSetSection = await setSectionSongDataAccess.findAdjacentSetSection(
-    targetSetSectionSong.setSection.setId,
-    targetSetSectionSong.setSection.position + (direction === "next" ? 1 : -1),
-  );
+  const targetSetSection =
+    await setSectionSongDataAccess.findAdjacentSetSection(
+      targetSetSectionSong.setSection.setId,
+      targetSetSectionSong.setSection.position +
+        (direction === "next" ? 1 : -1),
+    );
 
   if (!targetSetSection) {
     logger?.error?.(
@@ -408,11 +437,14 @@ export const replaceSetSectionSongForOrganization = async ({
   setSectionSongDataAccess,
   logger,
 }: ReplaceSetSectionSongOptions): Promise<ReplaceSetSectionSongResult> => {
-  const setSectionSong =
-    await setSectionSongDataAccess.findSetSectionSongById(input.setSectionSongId);
+  const setSectionSong = await setSectionSongDataAccess.findSetSectionSongById(
+    input.setSectionSongId,
+  );
 
   if (!setSectionSong) {
-    logger?.error?.(`could not find set section song ${input.setSectionSongId}`);
+    logger?.error?.(
+      `could not find set section song ${input.setSectionSongId}`,
+    );
 
     throw new TRPCError({
       code: "BAD_REQUEST",
@@ -504,7 +536,10 @@ export const updateSetSectionSongDetailsForOrganization = async ({
   );
 
   const changedUpdates: Partial<
-    Pick<SetSectionSong, "key" | "notes" | "position" | "setSectionId" | "songId">
+    Pick<
+      SetSectionSong,
+      "key" | "notes" | "position" | "setSectionId" | "songId"
+    >
   > = {};
 
   if (
@@ -532,6 +567,23 @@ export const updateSetSectionSongDetailsForOrganization = async ({
     requestedUpdates.setSectionId !== undefined &&
     requestedUpdates.setSectionId !== setSectionSong.setSectionId
   ) {
+    const newSetSection = await setSectionSongDataAccess.findSetSectionById(
+      requestedUpdates.setSectionId,
+    );
+
+    if (!newSetSection) {
+      throw new TRPCError({
+        code: "NOT_FOUND",
+        message: "Set section not found",
+      });
+    }
+
+    assertBelongsToOrganization(
+      newSetSection,
+      userOrganizationId,
+      "Not authorized to update this set section",
+    );
+
     changedUpdates.setSectionId = requestedUpdates.setSectionId;
   }
 
@@ -539,6 +591,12 @@ export const updateSetSectionSongDetailsForOrganization = async ({
     requestedUpdates.songId !== undefined &&
     requestedUpdates.songId !== setSectionSong.songId
   ) {
+    await assertSongBelongsToOrganization(
+      requestedUpdates.songId,
+      userOrganizationId,
+      setSectionSongDataAccess,
+    );
+
     changedUpdates.songId = requestedUpdates.songId;
   }
 
@@ -589,6 +647,12 @@ export const addAndReorderSongsForOrganization = async ({
     "Not authorized to update this set section",
   );
 
+  await assertSongBelongsToOrganization(
+    newSong.songId,
+    userOrganizationId,
+    setSectionSongDataAccess,
+  );
+
   await setSectionSongDataAccess.lockSetSectionForUpdate(setSectionId);
 
   const newSongPosition = orderedSongIds.indexOf(newSongTempId);
@@ -633,14 +697,19 @@ export const addAndReorderSongsForOrganization = async ({
   });
   currentPositionMap.set(insertedSetSectionSong.id, newSongPosition);
 
-  const requestedOrderedSetSectionSongIds = orderedSongIds.map((songId) =>
-    songId === newSongTempId ? insertedSetSectionSong.id : songId,
-  );
+  // The order comes from the client, so it can name songs of another section.
+  const requestedOrderedSetSectionSongIds = orderedSongIds
+    .map((songId) =>
+      songId === newSongTempId ? insertedSetSectionSong.id : songId,
+    )
+    .filter((songId) => currentPositionMap.has(songId));
   const requestedOrderedSetSectionSongIdsSet = new Set(
     requestedOrderedSetSectionSongIds,
   );
   const missingCurrentSetSectionSongIds = currentSetSectionSongs
-    .toSorted((firstSong, secondSong) => firstSong.position - secondSong.position)
+    .toSorted(
+      (firstSong, secondSong) => firstSong.position - secondSong.position,
+    )
     .map((song) => song.id)
     .filter((songId) => !requestedOrderedSetSectionSongIdsSet.has(songId));
   const finalOrderedSetSectionSongIds = [

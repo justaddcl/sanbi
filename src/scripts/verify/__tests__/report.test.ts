@@ -35,6 +35,7 @@ const createJourney = (
     evidence: [`${id}.png`, `${id}.aria.txt`],
   })),
   runtimeErrors: [],
+  refusals: [],
   output: "example-output",
   showedPrivateText: false,
   ...overrides,
@@ -151,6 +152,18 @@ it("reports a known console error without failing", () => {
 
   expect(report.result).toBe("VERIFIED");
   expect(report.knownErrors).toHaveLength(1);
+});
+
+it("lists the refusals a journey expected", () => {
+  const refusal = "set.archive returned 403";
+  const report = createReport({
+    journeys: viewportNames.map((viewport) =>
+      createJourney({ viewport, refusals: [refusal] }),
+    ),
+  });
+
+  expect(report.result).toBe("VERIFIED");
+  expect(report.markdown).toContain(`- (desktop) ${refusal}`);
 });
 
 it("redacts credentials, query strings and account details", () => {

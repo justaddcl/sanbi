@@ -1,5 +1,6 @@
 import { createSetSectionFixture } from "@testUtils/fixtures/setSections";
 import { createUuid } from "@testUtils/generators/createUuid";
+import { expectTRPCErrorCode } from "@testUtils/models/resource/expectTRPCErrorCode";
 
 import { type SetSection } from "@lib/types";
 import {
@@ -14,11 +15,14 @@ type MockSetSectionPositionDataAccess = {
   >;
 };
 
+const userOrganizationId = createUuid();
+
 const createSetSectionsForSet = (positions: number[]) => {
   const setId = createUuid();
 
   return positions.map((position) =>
     createSetSectionFixture({
+      organizationId: userOrganizationId,
       position,
       setId,
     }),
@@ -111,6 +115,7 @@ describe("updateSetSectionPositionForSet", () => {
       updateSetSectionPositionForSet({
         direction: "up",
         setSectionId: createUuid(),
+        userOrganizationId,
         setSectionPositionDataAccess,
       }),
     ).resolves.toEqual({
@@ -128,6 +133,30 @@ describe("updateSetSectionPositionForSet", () => {
       setSectionPositionDataAccess.shiftSetSectionPositions,
     ).not.toHaveBeenCalled();
   });
+
+  it.each(["up", "down", "first", "last"] as const)(
+    "rejects moving another organization's section %s",
+    async (direction) => {
+      const setSections = createSetSectionsForSet([0, 1, 2]);
+      const originalPositionsBySectionId = getPositionsBySectionId(setSections);
+      const setSectionPositionDataAccess =
+        createSetSectionPositionDataAccessFixture(setSections);
+
+      await expectTRPCErrorCode(
+        updateSetSectionPositionForSet({
+          direction,
+          setSectionId: findSetSectionByPosition(setSections, 1).id,
+          userOrganizationId: createUuid(),
+          setSectionPositionDataAccess,
+        }),
+        "FORBIDDEN",
+      );
+
+      expect(getPositionsBySectionId(setSections)).toEqual(
+        originalPositionsBySectionId,
+      );
+    },
+  );
 
   it.each([
     { direction: "up" as const, success: false },
@@ -149,6 +178,7 @@ describe("updateSetSectionPositionForSet", () => {
         updateSetSectionPositionForSet({
           direction,
           setSectionId: setSection.id,
+          userOrganizationId,
           setSectionPositionDataAccess,
         }),
       ).resolves.toEqual(
@@ -177,6 +207,7 @@ describe("updateSetSectionPositionForSet", () => {
       updateSetSectionPositionForSet({
         direction: "up",
         setSectionId: firstSection.id,
+        userOrganizationId,
         setSectionPositionDataAccess,
       }),
     ).resolves.toEqual({
@@ -199,6 +230,7 @@ describe("updateSetSectionPositionForSet", () => {
       updateSetSectionPositionForSet({
         direction: "down",
         setSectionId: lastSection.id,
+        userOrganizationId,
         setSectionPositionDataAccess,
       }),
     ).resolves.toEqual({
@@ -224,6 +256,7 @@ describe("updateSetSectionPositionForSet", () => {
       updateSetSectionPositionForSet({
         direction: "up",
         setSectionId: movedSection.id,
+        userOrganizationId,
         setSectionPositionDataAccess,
       }),
     ).resolves.toEqual(
@@ -260,6 +293,7 @@ describe("updateSetSectionPositionForSet", () => {
         updateSetSectionPositionForSet({
           direction,
           setSectionId: movedSection.id,
+          userOrganizationId,
           setSectionPositionDataAccess,
         }),
       ).resolves.toEqual({
@@ -289,6 +323,7 @@ describe("updateSetSectionPositionForSet", () => {
       updateSetSectionPositionForSet({
         direction: "down",
         setSectionId: movedSection.id,
+        userOrganizationId,
         setSectionPositionDataAccess,
       }),
     ).resolves.toEqual(
@@ -327,6 +362,7 @@ describe("updateSetSectionPositionForSet", () => {
       updateSetSectionPositionForSet({
         direction: "first",
         setSectionId: movedSection.id,
+        userOrganizationId,
         setSectionPositionDataAccess,
       }),
     ).resolves.toEqual(
@@ -366,6 +402,7 @@ describe("updateSetSectionPositionForSet", () => {
       updateSetSectionPositionForSet({
         direction: "last",
         setSectionId: movedSection.id,
+        userOrganizationId,
         setSectionPositionDataAccess,
       }),
     ).resolves.toEqual(

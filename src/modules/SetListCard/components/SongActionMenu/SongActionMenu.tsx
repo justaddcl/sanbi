@@ -18,6 +18,7 @@ import { ActionMenu, ActionMenuItem } from "@components/ActionMenu";
 import { type SongItemWithActionsMenuProps } from "@modules/SetListCard/components/SongItem";
 import { ReplaceSongDialog } from "@modules/songs/components/ReplaceSongDialog";
 import { useUserQuery } from "@modules/users/api/queries";
+import { hasAdminPermissions } from "@lib/permissions/hasAdminPermissions";
 import { trpc } from "@lib/trpc";
 import { type SetSectionSongWithSongData } from "@lib/types";
 import {
@@ -189,6 +190,7 @@ export const SongActionMenu: React.FC<SongActionMenuProps> = ({
 
   const isOnlySong = isFirstSong && isLastSong;
   const isInOnlySection = isInFirstSection && isInLastSection;
+  const canRemoveSong = hasAdminPermissions(userMembership);
   const isMutationPending =
     swapSongWithPreviousMutation.isPending ||
     swapSongWithNextMutation.isPending ||
@@ -239,7 +241,7 @@ export const SongActionMenu: React.FC<SongActionMenuProps> = ({
             setIsSongActionMenuOpen(false);
           }}
         />
-        <DropdownMenuSeparator />
+        {!(isOnlySong && isInOnlySection) && <DropdownMenuSeparator />}
         {!isOnlySong && (
           <>
             <ActionMenuItem
@@ -284,17 +286,21 @@ export const SongActionMenu: React.FC<SongActionMenuProps> = ({
             />
           </>
         )}
-        {!(isOnlySong && isInOnlySection) && <DropdownMenuSeparator />}
-        <ActionMenuItem
-          icon="Trash"
-          label="Remove from section"
-          disabled={isMutationPending}
-          onClick={() => {
-            setIsConfirmationDialogOpen(true);
-            setIsSongActionMenuOpen(false);
-          }}
-          destructive
-        />
+        {canRemoveSong && (
+          <>
+            <DropdownMenuSeparator />
+            <ActionMenuItem
+              icon="Trash"
+              label="Remove from section"
+              disabled={isMutationPending}
+              onClick={() => {
+                setIsConfirmationDialogOpen(true);
+                setIsSongActionMenuOpen(false);
+              }}
+              destructive
+            />
+          </>
+        )}
       </ActionMenu>
       <AlertDialog
         open={isConfirmationDialogOpen}
