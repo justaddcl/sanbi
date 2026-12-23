@@ -40,7 +40,6 @@ Run `pnpm verify:sanbi check duplicate-set`. It performs these steps.
 
 ## Gotchas
 
-- The dialog's song list puts a `form` for each song inside the duplicate form. React logs `<form> cannot contain a nested <form>`, so the report is `FAILED` even when every check passes. Fix the app, not the journey.
 - The seed has one song in each section and stores sections and songs in the order it shows them, so a copy that lost positions would still look right. The journey's extra songs are stored last one first, and two sections swap places. The shared seed is unchanged.
 - One added song has no notes, and each song in the section has a different key.
 - The seed has one event type, so the journey adds another to tell the chosen one from the source's.

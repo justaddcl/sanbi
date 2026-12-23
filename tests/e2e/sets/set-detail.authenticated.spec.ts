@@ -234,7 +234,7 @@ test("replaces a set song through the unified picker", async ({
       page,
       e2eData.sectionTypes.fullBand,
     );
-    const replacementFixtureSongRow = fullBandSection.locator("form").filter({
+    const replacementFixtureSongRow = fullBandSection.getByTestId("song-item").filter({
       hasText: replaceSongFixture.notes,
     });
 

@@ -24,7 +24,7 @@ Preconditions:
 
 Run `pnpm verify:sanbi check set-song-actions`. It performs these steps.
 
-- **Open a song's menu.** Within `getSectionCard(page, sectionName)`, take the `form` that contains the song name and choose `Open actions menu`. The items are menu items named `Move up action`, `Move down action`, `Move to previous section action`, `Move to next section action` and `Remove from section action`. Press `Escape` to close the menu.
+- **Open a song's menu.** Within `getSectionCard(page, sectionName)`, take the `song-item` test ID that contains the song name and choose `Open actions menu`. The items are menu items named `Move up action`, `Move down action`, `Move to previous section action`, `Move to next section action` and `Remove from section action`. Press `Escape` to close the menu.
 - **Reorder.** Choose `Move up` on the third song of the first section. `Moved song up` appears and the song becomes number `2.`.
 - **Move.** Choose `Move to next section` on the second song of the first section. `Song moved to the next section` appears. It is now last in the second section, and the first section is numbered `1.` and `2.`.
 - **Cancel a removal.** Choose `Remove from section`. The `alertdialog` names the song and the section. Choose `Cancel`. Nothing changes.
@@ -36,7 +36,7 @@ Run `pnpm verify:sanbi check set-song-actions`. It performs these steps.
 
 - The seed has one song in each section, which leaves nothing to reorder. The journey inserts two more as a precondition.
 - A song moved to another section goes to the end of it, in both directions.
-- A song row has no accessible name. Its menu button is in the `form` around the `song-content` test ID.
+- A song row has no accessible name. Its menu button is in the `song-item` test ID, around `song-content`.
 - The menus of the section, set and songs all have a button named `Open actions menu`.
 - A section's only song has no `Move up` or `Move down` at all, rather than disabled ones.
 - Removing a song needs an owner or admin. [Permissions](permissions.md) covers what members are refused.

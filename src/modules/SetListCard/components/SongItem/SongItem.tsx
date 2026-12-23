@@ -150,6 +150,78 @@ export const SongItem: React.FC<SongItemProps> = ({
     setIsEditingDetails(false);
   };
 
+  const songItem = (
+    <VStack
+      data-testid="song-item"
+      className={cn(
+        "gap-4 rounded-lg",
+        [small && "pl-1"],
+        [!small && "pl-2 md:px-4"],
+        [
+          isEditingDetails &&
+            "mt-4 border border-slate-200 bg-slate-50 p-4 lg:p-6",
+        ],
+        [!isEditingDetails && "hover:bg-slate-50 md:px-4"],
+      )}
+    >
+      <HStack className="items-baseline justify-between">
+        {isEditingDetails ? (
+          <EditSongContentFormFields
+            setSectionSong={setSectionSong}
+            index={index}
+            updateForm={updateSetSectionSongForm}
+          />
+        ) : (
+          <SongContent
+            songKey={setSectionSong.key}
+            name={setSectionSong.song.name}
+            notes={setSectionSong.notes}
+            index={index}
+          />
+        )}
+        {props.withActionsMenu && !isEditingDetails && (
+          <SongActionMenu
+            setSectionSong={setSectionSong}
+            setId={setId}
+            setSectionType={setSectionType}
+            isFirstSong={props.isFirstSong}
+            isLastSong={props.isLastSong}
+            isInFirstSection={props.isInFirstSection}
+            isInLastSection={props.isInLastSection}
+            setIsEditingDetails={setIsEditingDetails}
+          />
+        )}
+      </HStack>
+      {isEditingDetails && (
+        <HStack className="justify-end gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              resetForm();
+              setIsEditingDetails(false);
+            }}
+          >
+            Cancel
+          </Button>
+          <Button
+            size="sm"
+            type="submit"
+            disabled={shouldUpdateSongButtonBeDisabled}
+            isLoading={isSubmitting}
+          >
+            Save
+          </Button>
+        </HStack>
+      )}
+    </VStack>
+  );
+
+  // A form only while editing, because a song is also shown inside other forms.
+  if (!isEditingDetails) {
+    return songItem;
+  }
+
   return (
     <Form {...updateSetSectionSongForm}>
       <form
@@ -157,69 +229,7 @@ export const SongItem: React.FC<SongItemProps> = ({
           handleUpdateSetSectionSong,
         )}
       >
-        <VStack
-          className={cn(
-            "gap-4 rounded-lg",
-            [small && "pl-1"],
-            [!small && "pl-2 md:px-4"],
-            [
-              isEditingDetails &&
-                "mt-4 border border-slate-200 bg-slate-50 p-4 lg:p-6",
-            ],
-            [!isEditingDetails && "hover:bg-slate-50 md:px-4"],
-          )}
-        >
-          <HStack className="items-baseline justify-between">
-            {isEditingDetails ? (
-              <EditSongContentFormFields
-                setSectionSong={setSectionSong}
-                index={index}
-                updateForm={updateSetSectionSongForm}
-              />
-            ) : (
-              <SongContent
-                songKey={setSectionSong.key}
-                name={setSectionSong.song.name}
-                notes={setSectionSong.notes}
-                index={index}
-              />
-            )}
-            {props.withActionsMenu && !isEditingDetails && (
-              <SongActionMenu
-                setSectionSong={setSectionSong}
-                setId={setId}
-                setSectionType={setSectionType}
-                isFirstSong={props.isFirstSong}
-                isLastSong={props.isLastSong}
-                isInFirstSection={props.isInFirstSection}
-                isInLastSection={props.isInLastSection}
-                setIsEditingDetails={setIsEditingDetails}
-              />
-            )}
-          </HStack>
-          {isEditingDetails && (
-            <HStack className="justify-end gap-2">
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => {
-                  resetForm();
-                  setIsEditingDetails(false);
-                }}
-              >
-                Cancel
-              </Button>
-              <Button
-                size="sm"
-                type="submit"
-                disabled={shouldUpdateSongButtonBeDisabled}
-                isLoading={isSubmitting}
-              >
-                Save
-              </Button>
-            </HStack>
-          )}
-        </VStack>
+        {songItem}
       </form>
     </Form>
   );
