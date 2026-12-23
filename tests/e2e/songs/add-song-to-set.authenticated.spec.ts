@@ -116,7 +116,7 @@ const getAddedSongInSelectedSection = (
 ) => {
   const selectedSection = getSetSectionCard(page, song.sectionName);
 
-  return selectedSection.locator("form").filter({
+  return selectedSection.getByTestId("song-item").filter({
     hasText: song.name,
   });
 };

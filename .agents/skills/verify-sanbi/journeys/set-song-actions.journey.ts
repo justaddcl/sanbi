@@ -119,7 +119,7 @@ const openSongMenu = async (
   songName: string,
 ) => {
   await getSectionCard(page, sectionName)
-    .locator("form")
+    .getByTestId("song-item")
     .filter({ hasText: songName })
     .getByRole("button", { name: "Open actions menu" })
     .click();

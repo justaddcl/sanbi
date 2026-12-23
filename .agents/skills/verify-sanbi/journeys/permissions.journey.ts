@@ -81,7 +81,7 @@ const getSetSong = (page: Page) =>
 
 const getSetSongRow = (page: Page) =>
   getSectionCard(page, sectionName)
-    .locator("form")
+    .getByTestId("song-item")
     .filter({ hasText: sectionSongName });
 
 const { organizationId } = e2eIds;
