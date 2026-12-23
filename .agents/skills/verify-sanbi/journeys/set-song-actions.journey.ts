@@ -461,6 +461,14 @@ test("a song's edit can be cancelled", async ({ page, proof }) => {
   });
 });
 
+test("an unchanged song cannot be saved", async ({ page, proof }) => {
+  await proof.check("set-song-edit-unchanged", async () => {
+    const editor = await openSongEditor(page, fullBand, opener.name);
+    await expect(editor.notes).toHaveValue(e2eData.songs.first.setNotes);
+    await expect(editor.save).toBeDisabled();
+  });
+});
+
 test("a song's key and notes can be changed for one set", async ({
   page,
   proof,
@@ -492,16 +500,9 @@ test("a song's key and notes can be changed for one set", async ({
     organizationId: e2eIds.organizationId,
   });
 
-  let editor: SongEditor;
-
-  await proof.check("set-song-edit-unchanged", async () => {
-    editor = await openSongEditor(page, fullBand, opener.name);
-    await expect(editor.notes).toHaveValue(e2eData.songs.first.setNotes);
-    await expect(editor.save).toBeDisabled();
-  });
-
   await proof.check("set-song-edit", async () => {
     const before = await findRows();
+    const editor = await openSongEditor(page, fullBand, opener.name);
     await draftSongEdit(page, editor);
     await proof.capture("draft");
     await editor.save.click();
