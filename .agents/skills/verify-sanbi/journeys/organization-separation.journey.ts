@@ -376,7 +376,12 @@ test.describe("member", () => {
 
   test("requests cannot read another user", async ({ page, proof }) => {
     await proof.check("other-user-read", async () => {
-      await page.goto(paths.dashboard);
+      // The signed-in home page finds the dashboard from their membership.
+      await page.goto("/");
+      await expect(page).toHaveURL(new RegExp(`${paths.dashboard}$`));
+      await expect(
+        page.getByRole("heading", { name: "Upcoming sets" }),
+      ).toBeVisible();
       const api = createApi(page);
       const own = { userId: process.env.E2E_CLERK_USER_ID! };
 

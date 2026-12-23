@@ -38,7 +38,7 @@ Run `pnpm verify:sanbi check organization-separation`. It performs these steps.
 - **Mix the address.** Open their set and song under the user's own organization ID. Nothing of theirs appears.
 - **Search.** Search for `E2E`, then for their song by name. Only the user's own songs appear.
 - **Send requests.** `createApi(page)` calls the API with the page's sign-in. Each request is sent with the user's own organization ID and their record IDs, then with their organization ID. The API refuses with the expected code.
-- **Ask by user.** The API is asked for the signed-in user's record and membership, which it returns. It is then asked for the `E2E Riverside` admin and for a user who does not exist, and refuses each with `FORBIDDEN`.
+- **Ask by user.** `/` leads to the user's own dashboard. The API is asked for the signed-in user's record and membership, which it returns. It is then asked for the `E2E Riverside` admin and for a user who does not exist, and refuses each with `FORBIDDEN`.
 - **Confirm nothing changed.** Every row of their organization is compared before and after. Then the user is moved into that organization in the database, and the set or song is opened to show it as it was.
 - **Proof.** Each step saves a screenshot and an ARIA snapshot at both sizes.
 
