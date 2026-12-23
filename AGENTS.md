@@ -60,7 +60,16 @@ See the [Sanbi V0 PRD](PRD_V0.md) for the product scope and acceptance criteria.
 - The higher of the two decides the review. Low means skim the summary and evidence. Medium means read the files the PR points to. High means a full review by a person. When unsure, pick the higher level.
 - For Medium or High, add a `Risk details` section further down. Say what reaches production, what could break, and which files to read first.
 - Reviewers, including agents, work out their own levels from the diff before reading the author's. Report any rating that is too low as a finding.
-- Update the block when later commits change it. A rating never gives permission to merge.
+- Update the block when later commits change it. A rating alone never gives permission to merge; see [Merging](#merging).
+- Fetch the current PR description before every edit, and leave Greptile's section exactly as it is. Replacing it from an old copy has erased the score twice.
+
+## Merging
+
+- A person merges, or asks for the merge. The one exception is `pnpm merge:sanbi <pr>`, which is the only way an agent may merge without being asked. It takes only changes to docs, tests and `verify-sanbi` maps and journeys.
+- Only the managing agent runs it, never the author of the PR. Run it from an up to date checkout of `main`, so that the PR being merged cannot change the command.
+- Read the diff first and pass your own ratings, `--risk low --blast-radius low`. When a test or journey changed, add `--breaks-confirmed "<what was broken and that it reported FAILED>"`. Try `--dry-run` first.
+- If it refuses, fix the cause the normal way or leave the PR to a person. Never merge another way, and never edit a description, rating or review state to get a pass.
+- After a merge, run `pnpm merge:sanbi --check-main`. While it says `waiting`, check again later. If it says `broken`, tell the maintainer.
 
 ## Review Conventions
 
@@ -78,4 +87,4 @@ See the [Sanbi V0 PRD](PRD_V0.md) for the product scope and acceptance criteria.
 - After pushing commits that address review feedback, re-check open PR threads.
 - If the pushed changes directly address a thread, leave a concise reply explaining what changed and include a link to the commit that addressed it. Then resolve that thread.
 - It is appropriate to answer GitHub review threads with reasoning, tradeoffs, or intent when the answer will help human reviewers or review bots such as Greptile and CodeRabbit evaluate the code.
-- Do not resolve threads that were not directly addressed by the pushed changes. Do not merge unless explicitly asked.
+- Do not resolve threads that were not directly addressed by the pushed changes. Do not merge unless explicitly asked, except as [Merging](#merging) allows.
