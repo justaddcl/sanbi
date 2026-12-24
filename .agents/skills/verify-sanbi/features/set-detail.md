@@ -39,4 +39,4 @@ Run `pnpm verify:sanbi check set-detail`. It performs these steps.
 - Songs on the dashboard card are links to the song, not the set. Click the card's corner.
 - The date heading has no year. The seeded set reads `June 06`.
 - Every section and song has a button named `Open actions menu`. Scope to the section card or song row first.
-- Not mapped, so no report covers them: editing set details, adding or changing sections, replacing or editing a song in the set, and archiving or deleting a set. [Set song actions](set-song-actions.md) covers reordering, moving and removing songs, [Duplicate a set](duplicate-set.md) covers copying a set, and `tests/e2e/sets` covers replacing one.
+- Not mapped, so no report covers them: editing set details, adding or changing sections, and archiving or deleting a set. [Set song actions](set-song-actions.md) covers viewing, editing, replacing, reordering, moving and removing songs, and [Duplicate a set](duplicate-set.md) covers copying a set.

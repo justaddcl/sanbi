@@ -133,6 +133,27 @@ const showOtherSong = async (page: Page) => {
   await expect(page.getByText("song is archived")).toBeHidden();
 };
 
+/**
+ * Opens a link that the app answers by sending the user home. It shows part of
+ * the page first and then loads home as a new page, which on a slow machine
+ * cancels the header's request for the user. Home waits for that request here.
+ */
+const openAndBeSentHome = async (page: Page, path: string) => {
+  const isHome = (url: URL) => url.pathname === "/";
+  const headerLoaded = page.waitForEvent(
+    "requestfinished",
+    (request) =>
+      page.url().endsWith(path) && request.url().includes("user.getUser"),
+  );
+  await page.route(isHome, async (route) => {
+    await headerLoaded;
+    await route.continue();
+  });
+  await page.goto(path);
+  await expect(page).toHaveURL(new RegExp(`${paths.dashboard}$`));
+  await page.unroute(isHome);
+};
+
 type Refused = {
   request: (api: Api, organizationId: string) => Promise<unknown>;
   code: string;
@@ -208,8 +229,7 @@ test.describe("member", () => {
     });
 
     await proof.check("other-song-link", async () => {
-      await page.goto(otherPaths.song);
-      await expect(page).toHaveURL(new RegExp(`${paths.dashboard}$`));
+      await openAndBeSentHome(page, otherPaths.song);
       await expect(
         page.getByRole("heading", { name: "Upcoming sets" }),
       ).toBeVisible();

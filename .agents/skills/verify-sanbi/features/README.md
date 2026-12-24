@@ -44,7 +44,7 @@ Keep implementation details out of the map.
 
 - [Set detail](set-detail.md) covers opening a set, its contents, collapsing sections, and editing notes.
 - [Add a song to a set](add-song-to-set.md) covers all five entry points, cancelling, and what is stored.
-- [Reorder, move and remove songs in a set](set-song-actions.md) covers the choices offered, each change, cancelling a removal, and what is stored.
+- [Song actions in a set](set-song-actions.md) covers viewing, editing, replacing, reordering, moving and removing a song, cancelling, and what is stored.
 - [Create a song](create-song.md) covers the form, required fields, saving, search, and cancelling.
 - [Song resources](song-resources.md) covers viewing, linking, editing and unlinking, the empty state, and suggested names.
 - [Duplicate a set](duplicate-set.md) covers the form, cancelling, and what the copy and the source hold.
