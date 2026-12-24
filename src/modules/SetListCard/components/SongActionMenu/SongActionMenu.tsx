@@ -1,6 +1,6 @@
 "use client";
 
-import { type Dispatch, type SetStateAction, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { toast } from "sonner";
 
@@ -48,8 +48,11 @@ type SongActionMenuProps = {
   /** is this song the last song of the section? */
   isLastSong: SongItemWithActionsMenuProps["isLastSong"];
 
-  /** call back to set if the song item is in edit mode */
-  setIsEditingDetails: Dispatch<SetStateAction<boolean>>;
+  /** puts the song item in edit mode */
+  onEditDetails: () => void;
+
+  /** is an edit to this song still being saved? */
+  isSavingDetails: boolean;
 };
 
 export const SongActionMenu: React.FC<SongActionMenuProps> = ({
@@ -60,7 +63,8 @@ export const SongActionMenu: React.FC<SongActionMenuProps> = ({
   isLastSong,
   isInFirstSection,
   isInLastSection,
-  setIsEditingDetails,
+  onEditDetails,
+  isSavingDetails,
 }) => {
   const apiUtils = trpc.useUtils();
   const [isSongActionMenuOpen, setIsSongActionMenuOpen] =
@@ -226,8 +230,9 @@ export const SongActionMenu: React.FC<SongActionMenuProps> = ({
         <ActionMenuItem
           icon="Pencil"
           label="Edit song"
+          disabled={isSavingDetails}
           onClick={() => {
-            setIsEditingDetails(true);
+            onEditDetails();
             setIsSongActionMenuOpen(false);
           }}
         />
