@@ -15,6 +15,7 @@ import { createOrganizationMembershipFixture } from "@testUtils/models/user/fixt
 import { type TRPCLink } from "@trpc/client";
 import { getQueryKey } from "@trpc/react-query";
 import { observable } from "@trpc/server/observable";
+import { toast } from "sonner";
 
 import { songKeys } from "@lib/constants";
 import { formatSongKey } from "@lib/string/formatSongKey";
@@ -373,6 +374,22 @@ describe("SongItem", () => {
 
     await openEditor();
     expectUnchangedEditor({ ...setSectionSong, ...newerChange });
+  });
+
+  it("reports a rejected save after the song is remounted", async () => {
+    const reportError = jest.spyOn(toast, "error");
+    const { show } = renderSongItem();
+
+    await openEditor();
+    await chooseKey(newKey);
+    await save();
+    await findSave();
+    show({ place: 1 });
+    await finishSave(true);
+
+    await waitFor(() => {
+      expect(reportError).toHaveBeenCalled();
+    });
   });
 
   it("reopens with the stored values after a rejected save", async () => {

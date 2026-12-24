@@ -111,6 +111,12 @@ export const SongItem: React.FC<SongItemProps> = ({
               })),
             },
         );
+        toast.dismiss();
+        toast.success("Updated song");
+      },
+      onError(updateError) {
+        toast.dismiss();
+        toast.error(`Could not update song: ${updateError.message}`);
       },
       onSettled(_, __, { organizationId }) {
         // Not awaited, so that the save is not left pending on the refetch.
@@ -166,25 +172,12 @@ export const SongItem: React.FC<SongItemProps> = ({
   ) => {
     toast.loading("Updating song...");
 
-    updateSetSectionSongMutation.mutate(
-      {
-        id: setSectionSong.id,
-        organizationId: userMembership.organizationId,
-        ...formValues,
-        notes: formValues.notes?.trim() ?? null,
-      },
-      {
-        onSuccess() {
-          toast.dismiss();
-          toast.success("Updated song");
-        },
-
-        onError(updateError) {
-          toast.dismiss();
-          toast.error(`Could not update song: ${updateError.message}`);
-        },
-      },
-    );
+    updateSetSectionSongMutation.mutate({
+      id: setSectionSong.id,
+      organizationId: userMembership.organizationId,
+      ...formValues,
+      notes: formValues.notes?.trim() ?? null,
+    });
 
     setIsEditingDetails(false);
   };
