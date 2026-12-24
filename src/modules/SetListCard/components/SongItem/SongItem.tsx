@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { useIsMutating } from "@tanstack/react-query";
+import { getMutationKey } from "@trpc/react-query";
 import { toast } from "sonner";
 import { type z } from "zod";
 
@@ -13,7 +15,7 @@ import { VStack } from "@components/VStack";
 import { SongContent } from "@modules/SetListCard/components/SongContent";
 import { EditSongContentFormFields } from "@modules/SetListCard/forms/EditSongContent/components";
 import { useUserQuery } from "@modules/users/api/queries";
-import { trpc } from "@lib/trpc";
+import { type RouterInputs, trpc } from "@lib/trpc";
 import { type SetSectionSongWithSongData } from "@lib/types";
 import { insertSetSectionSongSchema } from "@lib/types/zod";
 import { cn } from "@lib/utils";
@@ -84,15 +86,65 @@ export const SongItem: React.FC<SongItemProps> = ({
   const [isEditingDetails, setIsEditingDetails] = useState<boolean>(false);
 
   const trpcUtils = trpc.useUtils();
+  // Set up here rather than on `mutate`, so that these still run if the song
+  // item is unmounted while the save is in flight.
   const updateSetSectionSongMutation =
-    trpc.setSectionSong.updateDetails.useMutation();
+    trpc.setSectionSong.updateDetails.useMutation({
+      async onSuccess(saved, { organizationId }) {
+        // A fetch already under way holds the old values and would put them
+        // back.
+        await trpcUtils.set.get.cancel({ setId, organizationId });
+        // Show the saved values without waiting for the set to be refetched.
+        trpcUtils.set.get.setData(
+          { setId, organizationId },
+          (set) =>
+            set && {
+              ...set,
+              sections: set.sections.map((section) => ({
+                ...section,
+                songs: section.songs.map((song) =>
+                  // A newer row was saved by someone else after this one.
+                  song.id === saved.id && song.updatedAt <= saved.updatedAt
+                    ? { ...song, key: saved.key, notes: saved.notes }
+                    : song,
+                ),
+              })),
+            },
+        );
+        toast.dismiss();
+        toast.success("Updated song");
+      },
+      onError(updateError) {
+        toast.dismiss();
+        toast.error(`Could not update song: ${updateError.message}`);
+      },
+      onSettled(_, __, { organizationId }) {
+        // Not awaited, so that the save is not left pending on the refetch.
+        void trpcUtils.set.get.invalidate({ setId, organizationId });
+      },
+    });
+
+  // Read from the mutation cache, because moving the song or collapsing its
+  // section remounts this component while a save is in flight.
+  const isSavingDetails =
+    useIsMutating({
+      mutationKey: getMutationKey(trpc.setSectionSong.updateDetails),
+      predicate: ({ state }) =>
+        (
+          state.variables as
+            | RouterInputs["setSectionSong"]["updateDetails"]
+            | undefined
+        )?.id === setSectionSong.id,
+    }) > 0;
+
+  const storedDetails = {
+    key: setSectionSong.key,
+    notes: setSectionSong.notes ?? "",
+  };
 
   const updateSetSectionSongForm = useForm({
     resolver: zodResolver(updateSetSectionSongsSchema),
-    defaultValues: {
-      key: setSectionSong.key,
-      notes: setSectionSong.notes ?? "",
-    },
+    defaultValues: storedDetails,
   });
 
   const {
@@ -109,10 +161,7 @@ export const SongItem: React.FC<SongItemProps> = ({
   const userMembership = userData?.memberships[0];
 
   const shouldUpdateSongButtonBeDisabled =
-    !isDirty ||
-    !isValid ||
-    isSubmitting ||
-    updateSetSectionSongMutation.isPending;
+    !isDirty || !isValid || isSubmitting || isSavingDetails;
 
   if (!!userQueryError || !isAuthLoaded || !userData || !userMembership) {
     return null;
@@ -123,31 +172,21 @@ export const SongItem: React.FC<SongItemProps> = ({
   ) => {
     toast.loading("Updating song...");
 
-    updateSetSectionSongMutation.mutate(
-      {
-        id: setSectionSong.id,
-        organizationId: userMembership.organizationId,
-        ...formValues,
-        notes: formValues.notes?.trim() ?? null,
-      },
-      {
-        async onSuccess() {
-          toast.dismiss();
-          toast.success("Updated song");
-          await trpcUtils.set.get.invalidate({
-            setId,
-            organizationId: userMembership.organizationId,
-          });
-        },
-
-        async onError(updateError) {
-          toast.dismiss();
-          toast.error(`Could not update song: ${updateError.message}`);
-        },
-      },
-    );
+    updateSetSectionSongMutation.mutate({
+      id: setSectionSong.id,
+      organizationId: userMembership.organizationId,
+      ...formValues,
+      notes: formValues.notes?.trim() ?? null,
+    });
 
     setIsEditingDetails(false);
+  };
+
+  const startEditingDetails = () => {
+    // The stored values may have changed since the form last read them. Only
+    // reset here, so that a refetch never replaces what is being typed.
+    resetForm(storedDetails);
+    setIsEditingDetails(true);
   };
 
   const songItem = (
@@ -188,7 +227,9 @@ export const SongItem: React.FC<SongItemProps> = ({
             isLastSong={props.isLastSong}
             isInFirstSection={props.isInFirstSection}
             isInLastSection={props.isInLastSection}
-            setIsEditingDetails={setIsEditingDetails}
+            onEditDetails={startEditingDetails}
+            // Until a save finishes, the stored values are not known.
+            isSavingDetails={isSavingDetails}
           />
         )}
       </HStack>

@@ -11,9 +11,11 @@ Each song on a set has a menu that opens the song's page, edits its key and note
 - `set-song-move-down` moves a song down within its section and renumbers the songs, which survives a reload.
 - `set-song-move-previous` moves a song to the end of the previous section, which survives a reload.
 - `set-song-view` opens the page of the song whose menu was used.
-- `set-song-edit-cancel` on a newly loaded set, discards a new key and notes, and keeps the original values when the editor is opened again.
-- `set-song-edit-unchanged` on a newly loaded set, keeps `Save` disabled until something changes.
+- `set-song-edit-cancel` discards a new key and notes, and keeps the original values when the editor is opened again.
+- `set-song-edit-unchanged` keeps `Save` disabled until something changes.
 - `set-song-edit` changes a song's key and notes for this set only. The song's own page and its other sets keep theirs.
+- `set-song-edit-again` saves a new key, then without reloading shows it when the editor is reopened, with `Save` disabled. Changing only the notes afterwards keeps the new key.
+- `set-song-edit-saving` disables `Edit song` while a save is in progress, also after its section is collapsed and expanded. Once saved, the editor shows the new values before the set has been fetched again.
 - `set-song-edit-clear-notes` saves empty notes for a song in a set, which survives a reload.
 - `set-song-replace-cancel` changes nothing when a replacement is cancelled at the confirmation.
 - `set-song-replace-same` shows an error and changes nothing when a song is replaced with itself.
@@ -42,6 +44,8 @@ Run `pnpm verify:sanbi check set-song-actions`. It performs these steps.
 - **Move the other way.** Choose `Move down` on the first song, and `Move to previous section` on the only song of the second section. `Moved song down` and `Song moved to the previous section` appear.
 - **View.** Choose `View song details` on the second section's song. Its page opens, with its name as the heading and its notes.
 - **Edit.** Choose `Edit song` on the first song. `Save` is disabled. In the section card, choose `D` in the card's only combobox, shown under `Song key`, and fill the `Song notes` textbox. `Cancel` restores the values, also in a reopened editor. `Save` shows `Updated song`. The song's page still has key `G` and its own notes. Emptying the textbox and choosing `Save` removes the notes from the row.
+- **Edit again.** Without reloading, save only key `D`, then choose `Edit song`. It shows `D` with `Save` disabled. `Cancel`, choose `Edit song`, change only the notes and save. The stored key is still `D`, also after a reload.
+- **While saving.** Hold the `setSectionSong.updateDetails` request and save. `Edit song` is disabled, and still is after collapsing and expanding the section. Hold `set.get`, release the save and choose `Edit song`. The editor shows the saved values with `Save` disabled.
 - **Cancel a replacement.** Choose `Replace song` on the second song, search in `Search songs or tags` and choose the result. The dialog asks to confirm. Choose `Cancel`.
 - **Replace with itself.** Pick the same song, then choose `Replace song`. `Cannot replace a song with itself` appears and the dialog stays open.
 - **Replace.** Pick the other song and choose `Replace song`. `Song replaced` appears. The new song is number `2.`, with the key and notes the old one had in this set.
@@ -54,11 +58,10 @@ Run `pnpm verify:sanbi check set-song-actions`. It performs these steps.
 - The seed has one song in each section, which leaves nothing to reorder. The journey inserts two more as a precondition.
 - The edit check also inserts a set on July 4, 2099 that has the edited song.
 - Replacing keeps the set entry, so its key and notes pass to the new song. They are not the new song's preferred key or notes, and the confirmation does not say so.
-- Known bug, with no check yet. After saving an edit, the editor keeps the values from when the set was loaded. Reopening it enables `Save` although nothing changed. After `Cancel`, it shows the old key and notes, and saving stores them again. To reproduce, save key `D`, choose `Edit song` and `Cancel`, then `Edit song` again, change only the notes and save. The old key is stored. A fix should add a check for this.
 - While a song is edited its row has no `song-content` test ID, and its key dropdown has no accessible name. Only one song is edited at a time, so scope its fields and buttons to the section card.
 - A song moved to another section goes to the end of it, in both directions.
 - A song row has no accessible name. Its menu button is in the `song-item` test ID, around `song-content`.
 - The menus of the section, set and songs all have a button named `Open actions menu`.
 - A section's only song has no `Move up` or `Move down` at all, rather than disabled ones.
 - Removing a song needs an owner or admin. [Permissions](permissions.md) covers what members are refused.
-- Not mapped: a set with only one section, members viewing, editing, replacing, reordering and moving, saving an edit with only the key changed, editing again after a save without reloading (see the known bug above), leaving the replace dialog with `Escape` or `Back to song search`, a replacement that is already in the set, and a change that the server rejects.
+- Not mapped: a set with only one section, members viewing, editing, replacing, reordering and moving, leaving the replace dialog with `Escape` or `Back to song search`, a replacement that is already in the set, and a change that the server rejects.
