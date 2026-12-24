@@ -15,7 +15,7 @@ Each song on a set has a menu that opens the song's page, edits its key and note
 - `set-song-edit-unchanged` keeps `Save` disabled until something changes.
 - `set-song-edit` changes a song's key and notes for this set only. The song's own page and its other sets keep theirs.
 - `set-song-edit-again` saves a new key, then without reloading shows it when the editor is reopened, with `Save` disabled. Changing only the notes afterwards keeps the new key.
-- `set-song-edit-saving` disables `Edit song` while a save is in progress. Once saved, the editor shows the new values before the set has been fetched again.
+- `set-song-edit-saving` disables `Edit song` while a save is in progress, also after its section is collapsed and expanded. Once saved, the editor shows the new values before the set has been fetched again.
 - `set-song-edit-clear-notes` saves empty notes for a song in a set, which survives a reload.
 - `set-song-replace-cancel` changes nothing when a replacement is cancelled at the confirmation.
 - `set-song-replace-same` shows an error and changes nothing when a song is replaced with itself.
@@ -45,7 +45,7 @@ Run `pnpm verify:sanbi check set-song-actions`. It performs these steps.
 - **View.** Choose `View song details` on the second section's song. Its page opens, with its name as the heading and its notes.
 - **Edit.** Choose `Edit song` on the first song. `Save` is disabled. In the section card, choose `D` in the card's only combobox, shown under `Song key`, and fill the `Song notes` textbox. `Cancel` restores the values, also in a reopened editor. `Save` shows `Updated song`. The song's page still has key `G` and its own notes. Emptying the textbox and choosing `Save` removes the notes from the row.
 - **Edit again.** Without reloading, save only key `D`, then choose `Edit song`. It shows `D` with `Save` disabled. `Cancel`, choose `Edit song`, change only the notes and save. The stored key is still `D`, also after a reload.
-- **While saving.** Hold the `setSectionSong.updateDetails` request and save. `Edit song` is disabled. Hold `set.get`, release the save and choose `Edit song`. The editor shows the saved values with `Save` disabled.
+- **While saving.** Hold the `setSectionSong.updateDetails` request and save. `Edit song` is disabled, and still is after collapsing and expanding the section. Hold `set.get`, release the save and choose `Edit song`. The editor shows the saved values with `Save` disabled.
 - **Cancel a replacement.** Choose `Replace song` on the second song, search in `Search songs or tags` and choose the result. The dialog asks to confirm. Choose `Cancel`.
 - **Replace with itself.** Pick the same song, then choose `Replace song`. `Cannot replace a song with itself` appears and the dialog stays open.
 - **Replace.** Pick the other song and choose `Replace song`. `Song replaced` appears. The new song is number `2.`, with the key and notes the old one had in this set.

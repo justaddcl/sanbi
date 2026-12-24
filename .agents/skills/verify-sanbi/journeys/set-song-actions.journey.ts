@@ -593,6 +593,21 @@ test("a song's editor waits for a save and then shows it", async ({
     await page.keyboard.press("Escape");
     await expect(page.getByRole("menu")).toBeHidden();
 
+    // Collapsing the section takes the song off the page until it is expanded.
+    const card = getSectionCard(page, fullBand);
+    await card
+      .getByRole("button", { name: `Collapse ${fullBand} section` })
+      .click();
+    await expect(card.getByTestId("song-item")).toHaveCount(0);
+    await card
+      .getByRole("button", { name: `Expand ${fullBand} section` })
+      .click();
+    await openSongMenu(page, fullBand, opener.name);
+    await expect(getAction(page, "Edit song")).toBeDisabled();
+    await proof.capture("menu after collapsing the section");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("menu")).toBeHidden();
+
     // Held so that the set on screen cannot have been fetched again.
     const refetch = await holdRequests(page, /set\.get[?,]/);
     save.release();
