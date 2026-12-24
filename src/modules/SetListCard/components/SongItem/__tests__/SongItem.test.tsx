@@ -1,5 +1,4 @@
-import type * as ReactTypes from "react";
-import { useEffect, useState } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
   fireEvent,
@@ -7,36 +6,24 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import { createSetWithSectionsSongsAndEventTypeFixture } from "@testUtils/fixtures/sets";
+import { createSetSectionWithSongsFixture } from "@testUtils/fixtures/setSections";
 import { createSetSectionSongWithSongDataFixture } from "@testUtils/fixtures/setSectionSongs";
 import { createSongName } from "@testUtils/fixtures/songs/generators";
 import { createUuid } from "@testUtils/generators/createUuid";
-import { type TrpcMockModule } from "@testUtils/mocks/trpc";
 import { createOrganizationMembershipFixture } from "@testUtils/models/user/fixtures";
+import { type TRPCLink } from "@trpc/client";
+import { getQueryKey } from "@trpc/react-query";
+import { observable } from "@trpc/server/observable";
 
 import { songKeys } from "@lib/constants";
 import { formatSongKey } from "@lib/string/formatSongKey";
+import { trpc } from "@lib/trpc";
 import { type SetSectionSongWithSongData } from "@lib/types";
+import { type AppRouter } from "@server/api/root";
 
 import { SongItem } from "../SongItem";
 
-type StoredSet = { sections: { songs: SetSectionSongWithSongData[] }[] };
-
-type ReactModule = typeof ReactTypes;
-
-type SaveCallbacks = {
-  onSuccess?: (data: unknown, variables: unknown) => void;
-  onError?: (error: Error, variables: unknown) => void;
-  onSettled?: (data: unknown, error: unknown, variables: unknown) => void;
-};
-
-const mockUpdateDetails = jest.fn();
-/** Changes what the set query holds for the song on screen. */
-let mockSetData: (
-  input: unknown,
-  update: (set: StoredSet) => StoredSet,
-) => void;
-/** Ends the save in flight, as the server would. */
-let mockFinishSave: (error?: Error) => void;
 const mockMembership = createOrganizationMembershipFixture();
 
 jest.mock("@modules/users/api/queries", () => ({
@@ -46,65 +33,6 @@ jest.mock("@modules/users/api/queries", () => ({
     isLoading: false,
   }),
 }));
-
-jest.mock("@lib/trpc", () => {
-  const { mockTrpc } = jest.requireActual<TrpcMockModule>(
-    "@testUtils/mocks/trpc",
-  );
-  const { useState } = jest.requireActual<ReactModule>("react");
-  const useMutation = () => ({ mutate: jest.fn(), isPending: false });
-  const useUpdateDetails = (options: SaveCallbacks = {}) => {
-    const [isPending, setIsPending] = useState(false);
-
-    return {
-      isPending,
-      mutate: (variables: unknown, callbacks: SaveCallbacks) => {
-        mockUpdateDetails(variables, callbacks);
-        setIsPending(true);
-        mockFinishSave = (error) => {
-          setIsPending(false);
-          for (const { onSuccess, onError, onSettled } of [
-            options,
-            callbacks,
-          ]) {
-            if (error) {
-              onError?.(error, variables);
-            } else {
-              onSuccess?.(undefined, variables);
-            }
-            onSettled?.(undefined, error, variables);
-          }
-        };
-      },
-    };
-  };
-
-  return {
-    trpc: {
-      ...mockTrpc,
-      useUtils: () => ({
-        ...mockTrpc.useUtils(),
-        set: {
-          get: {
-            // Never refetches, so only what was written to the cache shows.
-            invalidate: jest.fn(),
-            setData: (input: unknown, update: (set: StoredSet) => StoredSet) =>
-              mockSetData(input, update),
-          },
-        },
-      }),
-      setSectionSong: {
-        ...mockTrpc.setSectionSong,
-        updateDetails: { useMutation: useUpdateDetails },
-        delete: { useMutation },
-        swapSongWithPrevious: { useMutation },
-        swapSongWithNext: { useMutation },
-        moveSongToPreviousSection: { useMutation },
-        moveSongToNextSection: { useMutation },
-      },
-    },
-  };
-});
 
 jest.mock("next/navigation", () => ({
   useParams: () => ({}),
@@ -121,27 +49,90 @@ const setSectionSong = createSetSectionSongWithSongDataFixture({
   notes: createSongName(),
 });
 const newKey = songKeys.find((key) => key !== setSectionSong.key)!;
-const setId = createUuid();
 const setSectionType = createSongName();
+const setInput = {
+  setId: createUuid(),
+  organizationId: mockMembership.organizationId,
+};
 
-/** Shows the song as the set query holds it, so that cache writes show. */
-const StoredSongItem = ({ withActionsMenu }: { withActionsMenu: boolean }) => {
-  const [set, setSet] = useState<StoredSet>({
-    sections: [{ songs: [setSectionSong] }],
+const createStoredSet = (changes: Partial<SetSectionSongWithSongData> = {}) =>
+  createSetWithSectionsSongsAndEventTypeFixture({
+    id: setInput.setId,
+    organizationId: setInput.organizationId,
+    sections: [
+      createSetSectionWithSongsFixture({
+        songs: [{ ...setSectionSong, ...changes }],
+      }),
+    ],
   });
-  useEffect(() => {
-    mockSetData = (_, update) => setSet(update);
-  }, []);
+
+/** A request the app has sent, which the test answers when it chooses. */
+type HeldRequest = {
+  path: string;
+  input: unknown;
+  respond: (data?: unknown) => void;
+  reject: () => void;
+};
+
+let requests: HeldRequest[] = [];
+let queryClient: QueryClient;
+
+/** Stands in for the network. Everything above it is the real client. */
+const holdRequests: TRPCLink<AppRouter> =
+  () =>
+  ({ op }) =>
+    observable((observer) => {
+      requests.push({
+        path: op.path,
+        input: op.input,
+        respond: (data) => {
+          observer.next({ result: { data } });
+          observer.complete();
+        },
+        reject: () => observer.error(new Error() as never),
+      });
+    });
+
+const findRequest = async (path: string) => {
+  await waitFor(() => {
+    expect(requests.map((request) => request.path)).toContain(path);
+  });
+  return requests.findLast((request) => request.path === path)!;
+};
+
+const findSave = () => findRequest("setSectionSong.updateDetails");
+
+type SongProps = {
+  withActionsMenu?: boolean;
+  /** A new value remounts the song, as moving it to another section does. */
+  place?: number;
+  /** Off while the song is not on screen. */
+  isShown?: boolean;
+};
+
+/** Shows the song as the set query holds it. */
+const StoredSongItem = ({
+  withActionsMenu = true,
+  place = 0,
+  isShown = true,
+}: SongProps) => {
+  const { data: set } = trpc.set.get.useQuery(setInput, { enabled: isShown });
+  const storedSong = set?.sections[0]?.songs[0];
+
+  if (!isShown || !storedSong) {
+    return null;
+  }
 
   const props = {
-    setSectionSong: set.sections[0]!.songs[0]!,
-    setId,
+    setSectionSong: storedSong,
+    setId: setInput.setId,
     setSectionType,
     index: 1,
   };
 
   return withActionsMenu ? (
     <SongItem
+      key={place}
       {...props}
       withActionsMenu
       isFirstSong
@@ -150,19 +141,41 @@ const StoredSongItem = ({ withActionsMenu }: { withActionsMenu: boolean }) => {
       isInLastSection
     />
   ) : (
-    <SongItem {...props} />
+    <SongItem key={place} {...props} />
   );
 };
 
-const renderSongItem = (withActionsMenu: boolean) =>
-  render(<StoredSongItem withActionsMenu={withActionsMenu} />);
+const renderSongItem = (initialProps: SongProps = {}) => {
+  queryClient = new QueryClient({
+    defaultOptions: { queries: { staleTime: Infinity, retry: false } },
+  });
+  queryClient.setQueryData(
+    getQueryKey(trpc.set.get, setInput, "query"),
+    createStoredSet(),
+  );
+  const client = trpc.createClient({ links: [holdRequests] });
+  const app = (props: SongProps) => (
+    <trpc.Provider client={client} queryClient={queryClient}>
+      <QueryClientProvider client={queryClient}>
+        <StoredSongItem {...props} />
+      </QueryClientProvider>
+    </trpc.Provider>
+  );
+  const view = render(app(initialProps));
+
+  return {
+    container: view.container,
+    show: (props: SongProps) => view.rerender(app(props)),
+  };
+};
 
 /** Changes the stored song from outside the editor, as a refetch would. */
 const changeStoredSong = (changes: Partial<SetSectionSongWithSongData>) =>
   act(async () => {
-    mockSetData(undefined, (set) => ({
-      sections: [{ songs: [{ ...set.sections[0]!.songs[0]!, ...changes }] }],
-    }));
+    queryClient.setQueryData(
+      getQueryKey(trpc.set.get, setInput, "query"),
+      createStoredSet(changes),
+    );
   });
 
 const openActionsMenu = async () => {
@@ -210,10 +223,16 @@ const save = async () => {
   });
 };
 
-const finishSave = (error?: Error) =>
-  act(async () => {
-    mockFinishSave(error);
+const finishSave = async (failed = false) => {
+  const request = await findSave();
+  await act(async () => {
+    if (failed) {
+      request.reject();
+    } else {
+      request.respond();
+    }
   });
+};
 
 const cancel = () =>
   act(async () => {
@@ -234,10 +253,14 @@ describe("SongItem", () => {
     window.HTMLElement.prototype.scrollIntoView = jest.fn();
   });
 
+  beforeEach(() => {
+    requests = [];
+  });
+
   it.each([true, false])(
     "renders no form around a displayed song (actions menu: %s)",
     (withActionsMenu) => {
-      const { container } = renderSongItem(withActionsMenu);
+      const { container } = renderSongItem({ withActionsMenu });
 
       expect(screen.getByText(setSectionSong.song.name)).toBeInTheDocument();
       expect(container.querySelector("form")).not.toBeInTheDocument();
@@ -246,32 +269,25 @@ describe("SongItem", () => {
 
   it("submits the changed key and notes", async () => {
     const newNotes = createSongName();
-    const { container } = renderSongItem(true);
+    const { container } = renderSongItem();
 
     await openEditor();
     await chooseKey(newKey);
     await typeNotes(newNotes);
     await save();
 
-    await waitFor(() => {
-      expect(mockUpdateDetails).toHaveBeenCalledWith(
-        {
-          id: setSectionSong.id,
-          organizationId: mockMembership.organizationId,
-          key: newKey,
-          notes: newNotes,
-        },
-        expect.anything(),
-      );
+    expect((await findSave()).input).toEqual({
+      id: setSectionSong.id,
+      organizationId: mockMembership.organizationId,
+      key: newKey,
+      notes: newNotes,
     });
-    await waitFor(() => {
-      expect(container.querySelector("form")).not.toBeInTheDocument();
-    });
+    expect(container.querySelector("form")).not.toBeInTheDocument();
   });
 
   it("reopens with what was saved, before the set is refetched", async () => {
     const newNotes = createSongName();
-    renderSongItem(true);
+    renderSongItem();
 
     await openEditor();
     await chooseKey(newKey);
@@ -286,30 +302,64 @@ describe("SongItem", () => {
     await typeNotes(newNotes);
     await save();
 
-    expect(mockUpdateDetails).toHaveBeenLastCalledWith(
-      expect.objectContaining({ key: newKey, notes: newNotes }),
-      expect.anything(),
-    );
+    await waitFor(async () => {
+      expect((await findSave()).input).toEqual(
+        expect.objectContaining({ key: newKey, notes: newNotes }),
+      );
+    });
   });
 
-  it("cannot be edited again until the save finishes", async () => {
-    renderSongItem(true);
+  it("cannot be edited during a save, even after it is remounted", async () => {
+    const { show } = renderSongItem();
 
     await openEditor();
     await chooseKey(newKey);
     await save();
+    await findSave();
+    show({ place: 1 });
 
     expect(await openActionsMenu()).toHaveAttribute("aria-disabled", "true");
+
+    await finishSave();
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole("menuitem", { name: "Edit song action" }),
+      ).not.toHaveAttribute("aria-disabled");
+    });
+  });
+
+  it("keeps what was saved when an older fetch answers late", async () => {
+    const { show } = renderSongItem();
+
+    await openEditor();
+    await chooseKey(newKey);
+    await save();
+    await findSave();
+    act(() => {
+      void queryClient.invalidateQueries();
+    });
+    const olderFetch = await findRequest("set.get");
+    // Leaving the page, so that nothing is there to fetch the set again.
+    show({ isShown: false });
+    await finishSave();
+    await act(async () => {
+      olderFetch.respond(createStoredSet());
+    });
+    show({});
+
+    await openEditor();
+    expectUnchangedEditor({ ...setSectionSong, key: newKey });
   });
 
   it("reopens with the stored values after a rejected save", async () => {
-    renderSongItem(true);
+    renderSongItem();
 
     await openEditor();
     await chooseKey(newKey);
     await typeNotes(createSongName());
     await save();
-    await finishSave(new Error());
+    await finishSave(true);
 
     await openEditor();
     expectUnchangedEditor(setSectionSong);
@@ -317,7 +367,7 @@ describe("SongItem", () => {
 
   it("opens with values that changed since it was last shown", async () => {
     const changes = { key: newKey, notes: createSongName() };
-    renderSongItem(true);
+    renderSongItem();
 
     await changeStoredSong(changes);
     await openEditor();
@@ -327,7 +377,7 @@ describe("SongItem", () => {
 
   it("keeps a draft when the stored song changes", async () => {
     const draftNotes = createSongName();
-    renderSongItem(true);
+    renderSongItem();
 
     await openEditor();
     await typeNotes(draftNotes);

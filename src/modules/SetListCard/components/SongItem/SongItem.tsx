@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { useIsMutating } from "@tanstack/react-query";
+import { getMutationKey } from "@trpc/react-query";
 import { toast } from "sonner";
 import { type z } from "zod";
 
@@ -13,7 +15,7 @@ import { VStack } from "@components/VStack";
 import { SongContent } from "@modules/SetListCard/components/SongContent";
 import { EditSongContentFormFields } from "@modules/SetListCard/forms/EditSongContent/components";
 import { useUserQuery } from "@modules/users/api/queries";
-import { trpc } from "@lib/trpc";
+import { type RouterInputs, trpc } from "@lib/trpc";
 import { type SetSectionSongWithSongData } from "@lib/types";
 import { insertSetSectionSongSchema } from "@lib/types/zod";
 import { cn } from "@lib/utils";
@@ -88,7 +90,10 @@ export const SongItem: React.FC<SongItemProps> = ({
   // item is unmounted while the save is in flight.
   const updateSetSectionSongMutation =
     trpc.setSectionSong.updateDetails.useMutation({
-      onSuccess(_, { id, organizationId, key, notes }) {
+      async onSuccess(_, { id, organizationId, key, notes }) {
+        // A fetch already under way holds the old values and would put them
+        // back.
+        await trpcUtils.set.get.cancel({ setId, organizationId });
         // Show the saved values without waiting for the set to be refetched.
         trpcUtils.set.get.setData(
           { setId, organizationId },
@@ -116,6 +121,19 @@ export const SongItem: React.FC<SongItemProps> = ({
       },
     });
 
+  // Read from the mutation cache, because moving the song or collapsing its
+  // section remounts this component while a save is in flight.
+  const isSavingDetails =
+    useIsMutating({
+      mutationKey: getMutationKey(trpc.setSectionSong.updateDetails),
+      predicate: ({ state }) =>
+        (
+          state.variables as
+            | RouterInputs["setSectionSong"]["updateDetails"]
+            | undefined
+        )?.id === setSectionSong.id,
+    }) > 0;
+
   const storedDetails = {
     key: setSectionSong.key,
     notes: setSectionSong.notes ?? "",
@@ -140,10 +158,7 @@ export const SongItem: React.FC<SongItemProps> = ({
   const userMembership = userData?.memberships[0];
 
   const shouldUpdateSongButtonBeDisabled =
-    !isDirty ||
-    !isValid ||
-    isSubmitting ||
-    updateSetSectionSongMutation.isPending;
+    !isDirty || !isValid || isSubmitting || isSavingDetails;
 
   if (!!userQueryError || !isAuthLoaded || !userData || !userMembership) {
     return null;
@@ -224,7 +239,7 @@ export const SongItem: React.FC<SongItemProps> = ({
             isInLastSection={props.isInLastSection}
             onEditDetails={startEditingDetails}
             // Until a save finishes, the stored values are not known.
-            isSavingDetails={updateSetSectionSongMutation.isPending}
+            isSavingDetails={isSavingDetails}
           />
         )}
       </HStack>
