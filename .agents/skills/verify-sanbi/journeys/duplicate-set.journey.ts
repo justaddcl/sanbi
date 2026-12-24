@@ -11,7 +11,13 @@ import {
   setSectionSongs,
 } from "@server/db/schema";
 
-import { getSectionCard, getSongKey, paths } from "./app";
+import {
+  getDateButton,
+  getSectionCard,
+  getSongKey,
+  paths,
+  pickDateNextMonth,
+} from "./app";
 import { expect, type Page, test } from "./proof";
 
 const { fullBand, prayer, songDetailDesktop, songDetailMobile } =
@@ -173,30 +179,10 @@ const openDialog = async (page: Page) => {
 
 const getSubmit = (dialog: Locator) =>
   dialog.getByRole("button", { name: "Duplicate set", exact: true });
-const getDate = (dialog: Locator) =>
-  dialog.getByRole("button", { name: /^(Pick a date|\w+ \d+\w\w, \d{4})$/ });
 const getEventType = (dialog: Locator, name = "Select event type") =>
   dialog.getByRole("combobox", { name, exact: true });
 const getNotes = (dialog: Locator) =>
   dialog.getByRole("textbox", { name: "Set notes" });
-
-/**
- * Picks the 15th of next month from the calendar, which is always in the future
- * and never at a month's end. Returns it as it is stored.
- */
-const pickDate = async (page: Page, dialog: Locator) => {
-  await getDate(dialog).click();
-  const calendar = page.getByRole("grid");
-  const thisMonth = await calendar.getAttribute("aria-label");
-  await page.getByRole("button", { name: "Go to the Next Month" }).click();
-  await expect(calendar).not.toHaveAttribute("aria-label", thisMonth!);
-  const [month, year] = (await calendar.getAttribute("aria-label"))!.split(" ");
-  await page
-    .getByRole("button", { name: new RegExp(`${month} 15th, ${year}`) })
-    .click();
-  await expect(getDate(dialog)).toHaveText(`${month} 15th, ${year}`);
-  return new Date(`${month} 15, ${year}`).toLocaleDateString("en-CA");
-};
 
 const pickEventType = async (page: Page, dialog: Locator) => {
   await getEventType(dialog).click();
@@ -205,14 +191,14 @@ const pickEventType = async (page: Page, dialog: Locator) => {
 };
 
 const fillForm = async (page: Page, dialog: Locator, notes = copy.notes) => {
-  const date = await pickDate(page, dialog);
+  const date = await pickDateNextMonth(page, dialog);
   await pickEventType(page, dialog);
   await getNotes(dialog).fill(notes);
   return date;
 };
 
 const expectEmptyForm = async (dialog: Locator) => {
-  await expect(getDate(dialog)).toHaveText("Pick a date");
+  await expect(getDateButton(dialog)).toHaveText("Pick a date");
   await expect(getEventType(dialog)).toBeVisible();
   await expect(getNotes(dialog)).toHaveValue("");
   await expect(getSubmit(dialog)).toBeDisabled();
@@ -270,7 +256,7 @@ test("the form starts empty and needs a date and an event type", async ({
     const dialog = page.getByRole("dialog", { name: "Duplicate set" });
     await getNotes(dialog).fill(copy.notes);
     await expect(getSubmit(dialog)).toBeDisabled();
-    await pickDate(page, dialog);
+    await pickDateNextMonth(page, dialog);
     await expect(getSubmit(dialog)).toBeDisabled();
     await proof.capture("date only");
     await pickEventType(page, dialog);
@@ -278,7 +264,7 @@ test("the form starts empty and needs a date and an event type", async ({
     await dialog.getByRole("button", { name: "Clear date" }).click();
     await expect(getSubmit(dialog)).toBeDisabled();
     await proof.capture("event type only");
-    await pickDate(page, dialog);
+    await pickDateNextMonth(page, dialog);
     await getNotes(dialog).fill("");
     await expect(getSubmit(dialog)).toBeEnabled();
   });
