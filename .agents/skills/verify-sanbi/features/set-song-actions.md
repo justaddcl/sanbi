@@ -64,4 +64,4 @@ Run `pnpm verify:sanbi check set-song-actions`. It performs these steps.
 - The menus of the section, set and songs all have a button named `Open actions menu`.
 - A section's only song has no `Move up` or `Move down` at all, rather than disabled ones.
 - Removing a song needs an owner or admin. [Permissions](permissions.md) covers what members are refused.
-- Not mapped: a set with only one section, members viewing, editing, replacing, reordering and moving, saving an edit with only the key changed, leaving the replace dialog with `Escape` or `Back to song search`, a replacement that is already in the set, and a change that the server rejects.
+- Not mapped: a set with only one section, members viewing, editing, replacing, reordering and moving, leaving the replace dialog with `Escape` or `Back to song search`, a replacement that is already in the set, and a change that the server rejects.

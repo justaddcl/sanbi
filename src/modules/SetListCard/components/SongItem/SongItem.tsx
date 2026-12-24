@@ -90,7 +90,7 @@ export const SongItem: React.FC<SongItemProps> = ({
   // item is unmounted while the save is in flight.
   const updateSetSectionSongMutation =
     trpc.setSectionSong.updateDetails.useMutation({
-      async onSuccess(_, { id, organizationId, key, notes }) {
+      async onSuccess(saved, { organizationId }) {
         // A fetch already under way holds the old values and would put them
         // back.
         await trpcUtils.set.get.cancel({ setId, organizationId });
@@ -103,12 +103,9 @@ export const SongItem: React.FC<SongItemProps> = ({
               sections: set.sections.map((section) => ({
                 ...section,
                 songs: section.songs.map((song) =>
-                  song.id === id
-                    ? {
-                        ...song,
-                        key: key === undefined ? song.key : key,
-                        notes: notes === undefined ? song.notes : notes,
-                      }
+                  // A newer row was saved by someone else after this one.
+                  song.id === saved.id && song.updatedAt <= saved.updatedAt
+                    ? { ...song, key: saved.key, notes: saved.notes }
                     : song,
                 ),
               })),

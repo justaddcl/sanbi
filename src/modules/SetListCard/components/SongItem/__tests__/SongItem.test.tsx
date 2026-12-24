@@ -50,6 +50,9 @@ const setSectionSong = createSetSectionSongWithSongDataFixture({
 });
 const newKey = songKeys.find((key) => key !== setSectionSong.key)!;
 const setSectionType = createSongName();
+/** A time after the song on screen was last stored. */
+const later = (seconds: number) =>
+  new Date(setSectionSong.updatedAt.getTime() + seconds * 1000);
 const setInput = {
   setId: createUuid(),
   organizationId: mockMembership.organizationId,
@@ -229,7 +232,12 @@ const finishSave = async (failed = false) => {
     if (failed) {
       request.reject();
     } else {
-      request.respond();
+      // The server answers with the row as it stored it.
+      request.respond({
+        ...setSectionSong,
+        ...(request.input as Partial<SetSectionSongWithSongData>),
+        updatedAt: later(1),
+      });
     }
   });
 };
@@ -350,6 +358,21 @@ describe("SongItem", () => {
 
     await openEditor();
     expectUnchangedEditor({ ...setSectionSong, key: newKey });
+  });
+
+  it("leaves a newer change alone when the save answers late", async () => {
+    const newerChange = { notes: createSongName(), updatedAt: later(2) };
+    renderSongItem();
+
+    await openEditor();
+    await chooseKey(newKey);
+    await save();
+    await findSave();
+    await changeStoredSong(newerChange);
+    await finishSave();
+
+    await openEditor();
+    expectUnchangedEditor({ ...setSectionSong, ...newerChange });
   });
 
   it("reopens with the stored values after a rejected save", async () => {
