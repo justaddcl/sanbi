@@ -49,6 +49,9 @@ const evidenceDirectory = process.env.SANBI_VERIFY_EVIDENCE_DIR!;
 const TITLE_MS = 2_500;
 const RESULT_MS = 1_500;
 
+/** How long after its last answer a page may still ask for something more. */
+const QUIET_MS = 500;
+
 const toFileName = (text: string) =>
   text.toLowerCase().replace(/[^a-z0-9]+/g, "-");
 
@@ -71,22 +74,28 @@ const readFeature = async (journeyFile: string) => {
  */
 const holdBeforeLeaving = (page: Page) => {
   const loading = new Set<Request>();
+  let lastAnswer = 0;
+  const finish = (request: Request) => {
+    if (loading.delete(request)) {
+      lastAnswer = Date.now();
+    }
+  };
   page.on("request", (request) => {
     if (new URL(request.url()).pathname.startsWith("/api/trpc/")) {
       loading.add(request);
     }
   });
-  page.on("requestfinished", (request) => loading.delete(request));
-  page.on("requestfailed", (request) => loading.delete(request));
+  page.on("requestfinished", finish);
+  page.on("requestfailed", finish);
 
   const hold = async () => {
     if (page.url() !== "about:blank") {
       await page.waitForTimeout(RESULT_MS);
       await expect
-        .poll(() => loading.size, {
+        .poll(() => loading.size === 0 && Date.now() - lastAnswer >= QUIET_MS, {
           message: "the page's API requests finish before leaving it",
         })
-        .toBe(0);
+        .toBe(true);
     }
   };
   const goto = page.goto.bind(page);
