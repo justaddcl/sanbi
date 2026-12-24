@@ -249,13 +249,30 @@ const openSongEditor = async (
 
 type SongEditor = Awaited<ReturnType<typeof openSongEditor>>;
 
-/** Changes the key and notes without saving. */
-const draftSongEdit = async (page: Page, editor: SongEditor) => {
+const chooseKey = async (page: Page, editor: SongEditor, key: string) => {
   await editor.key.click();
   await page
-    .getByRole("option", { name: editedEntry.key.toUpperCase(), exact: true })
+    .getByRole("option", { name: key.toUpperCase(), exact: true })
     .click();
+};
+
+/** Changes the key and notes without saving. */
+const draftSongEdit = async (page: Page, editor: SongEditor) => {
+  await chooseKey(page, editor, editedEntry.key);
   await editor.notes.fill(editedEntry.notes);
+};
+
+/** Keeps matching requests from reaching the app until released. */
+const holdRequests = async (page: Page, url: RegExp) => {
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(url, async (route) => {
+    await released;
+    await route.continue();
+  });
+  return { release };
 };
 
 /** Picks a song to replace another with, and stops at the confirmation. */
@@ -522,6 +539,72 @@ test("a song's key and notes can be changed for one set", async ({
       page.getByRole("button", { name: e2eData.songs.first.notes }),
     ).toBeVisible();
     await expect(page.getByText(editedEntry.notes)).toHaveCount(0);
+  });
+});
+
+test("a song can be edited again without reloading", async ({
+  page,
+  proof,
+}) => {
+  const savedKey = {
+    key: editedEntry.key,
+    notes: e2eData.songs.first.setNotes,
+  };
+
+  await proof.check("set-song-edit-again", async () => {
+    const before = await findRows();
+    const editor = await openSongEditor(page, fullBand, opener.name);
+    await chooseKey(page, editor, savedKey.key);
+    await editor.save.click();
+    await expect(page.getByText("Updated song")).toBeVisible();
+    await expectKeyAndNotes(page, fullBand, opener.name, savedKey);
+
+    await openSongEditor(page, fullBand, opener.name);
+    await expect(editor.key).toHaveText(savedKey.key.toUpperCase());
+    await expect(editor.notes).toHaveValue(savedKey.notes);
+    await expect(editor.save).toBeDisabled();
+    await proof.capture("reopened after saving");
+    await editor.cancel.click();
+
+    await openSongEditor(page, fullBand, opener.name);
+    await editor.notes.fill(editedEntry.notes);
+    await editor.save.click();
+    await expectKeyAndNotes(page, fullBand, opener.name, editedEntry);
+    await expectOnlyChanged(before, opener.id, editedEntry);
+    await page.reload();
+    await expectKeyAndNotes(page, fullBand, opener.name, editedEntry);
+  });
+});
+
+test("a song's editor waits for a save and then shows it", async ({
+  page,
+  proof,
+}) => {
+  await proof.check("set-song-edit-saving", async () => {
+    const before = await findRows();
+    const save = await holdRequests(page, /setSectionSong\.updateDetails/);
+    const editor = await openSongEditor(page, fullBand, opener.name);
+    await draftSongEdit(page, editor);
+    await editor.save.click();
+
+    await openSongMenu(page, fullBand, opener.name);
+    await expect(getAction(page, "Edit song")).toBeDisabled();
+    await proof.capture("menu while saving");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("menu")).toBeHidden();
+
+    // Held so that the set on screen cannot have been fetched again.
+    const refetch = await holdRequests(page, /set\.get[?,]/);
+    save.release();
+    await expect(page.getByText("Updated song")).toBeVisible();
+    await openSongEditor(page, fullBand, opener.name);
+    await expect(editor.key).toHaveText(editedEntry.key.toUpperCase());
+    await expect(editor.notes).toHaveValue(editedEntry.notes);
+    await expect(editor.save).toBeDisabled();
+    await proof.capture("reopened before the set is fetched again");
+    await editor.cancel.click();
+    refetch.release();
+    await expectOnlyChanged(before, opener.id, editedEntry);
   });
 });
 
