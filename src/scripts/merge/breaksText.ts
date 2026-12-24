@@ -23,7 +23,7 @@ const CREDENTIAL_SHAPES = [
   /\bbearer\s+[A-Za-z0-9._~+/-]{16,}/i,
   /-----BEGIN [A-Z ]*PRIVATE KEY/,
   /:\/\/[^\s/@]+:[^\s/@]+@/,
-  /(?:secret|token|passw(?:or)?d|api_?key|access_?key)\w*\s*=\s*["']?[^\s"']{8,}/i,
+  /(?:secret|token|passw(?:or)?d|api_?key|access_?key)\w*["']?\s*[=:]\s*["']?[^\s"']{8,}/i,
 ];
 
 /**

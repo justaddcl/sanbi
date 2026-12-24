@@ -66,15 +66,32 @@ export const checkCheckout = (
     : pass(`running from ${BASE_BRANCH} at ${head} with no local changes`);
 };
 
-export type Ratings = { risk?: string; blastRadius?: string };
+export type Ratings = {
+  risk?: string;
+  blastRadius?: string;
+  /** The commit whose diff the caller read. */
+  reviewed?: string;
+};
 
-/** The caller's own reading of the diff, which only they can give. */
-export const checkCallerRatings = ({ risk, blastRadius }: Ratings): Verdict =>
-  risk === "low" && blastRadius === "low"
-    ? pass("the caller rated risk low and blast radius low")
+/**
+ * The caller's own reading of the diff, which only they can give. It holds for
+ * the commit they read, so a later push needs another reading.
+ */
+export const checkCallerRatings = (
+  { risk, blastRadius, reviewed }: Ratings,
+  head: string,
+): Verdict => {
+  if (risk !== "low" || blastRadius !== "low") {
+    return refuse(
+      `needs --risk low --blast-radius low from your own reading of the diff, got risk ${risk ?? "not given"} and blast radius ${blastRadius ?? "not given"}`,
+    );
+  }
+  return reviewed === head
+    ? pass(`the caller rated risk low and blast radius low for ${head}`)
     : refuse(
-        `needs --risk low --blast-radius low from your own reading of the diff, got risk ${risk ?? "not given"} and blast radius ${blastRadius ?? "not given"}`,
+        `needs --reviewed with the full ID of the commit you read, got ${reviewed ?? "nothing"}, but the head commit is ${head}`,
       );
+};
 
 const RATING_BLOCK =
   /^\*\*Risk:\*\* (Low|Medium|High) · \*\*Blast radius:\*\* (Low|Medium|High)(?:,.*)?$/;
@@ -183,7 +200,12 @@ export const evaluateRules = (
       ),
     ],
     ["Pull request", judge(pullRequest, checkPullRequestState)],
-    ["Your ratings", checkCallerRatings(input)],
+    [
+      "Your ratings",
+      judge(pullRequest, ({ headRefOid }) =>
+        checkCallerRatings(input, headRefOid),
+      ),
+    ],
     ["Author's ratings", judge(pullRequest, checkAuthorRatings)],
     ["Changed files", judge(files, checkFiles)],
     [

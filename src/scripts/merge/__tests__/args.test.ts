@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import { createSha } from "@testUtils/generators/createSha";
 import { createNumber } from "@testUtils/models/merge/fixtures";
 
 import { parseCommand } from "../args";
@@ -7,10 +8,13 @@ const number = createNumber();
 
 it("reads the pull request, ratings and breaks", () => {
   const breaks = "removed the guard, reported FAILED";
+  const reviewed = createSha();
 
   expect(
     parseCommand([
       String(number),
+      "--reviewed",
+      reviewed,
       "--risk",
       "low",
       "--blast-radius",
@@ -24,6 +28,7 @@ it("reads the pull request, ratings and breaks", () => {
     options: {
       number,
       dryRun: true,
+      reviewed,
       risk: "low",
       blastRadius: "low",
       breaksConfirmed: breaks,

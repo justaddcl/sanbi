@@ -30,6 +30,7 @@ it.each([
   "docs/AGENTS.md",
   "docs/nested/claude.md",
   "docs/CLAUDE.local.md",
+  "docs/AGENTS.override.md",
   "docs/skills/SKILL.md",
   "docs/.claude/agents/reviewer.md",
   "docs/diagram.png",
@@ -228,6 +229,8 @@ describe("deliberate breaks", () => {
     ["a bearer header", `Bearer ${letters(32)}`],
     ["a private key", "-----BEGIN RSA PRIVATE KEY-----"],
     ["a token assignment", `VERCEL_TOKEN=${letters(24)}`],
+    ["a token in JSON", `{"token": "${letters(24)}"}`],
+    ["a password in YAML", `db_password: ${letters(12)}`],
   ])("refuses %s, without repeating it", (_name, secret) => {
     const text = `removed the guard with ${secret}, reported FAILED`;
 

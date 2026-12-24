@@ -62,11 +62,29 @@ describe("pull request state", () => {
 });
 
 describe("the caller's ratings", () => {
-  it("passes low and low", () => {
-    expect(checkCallerRatings({ risk: "low", blastRadius: "low" }).passed).toBe(
-      true,
-    );
+  const head = createSha();
+
+  it("passes low and low for the head commit", () => {
+    expect(
+      checkCallerRatings(
+        { risk: "low", blastRadius: "low", reviewed: head },
+        head,
+      ).passed,
+    ).toBe(true);
   });
+
+  it.each([undefined, createSha(), head.slice(0, 7)])(
+    "refuses ratings for the commit %s",
+    (reviewed) => {
+      const verdict = checkCallerRatings(
+        { risk: "low", blastRadius: "low", reviewed },
+        head,
+      );
+
+      expect(verdict.passed).toBe(false);
+      expect(verdict.reason).toContain(head);
+    },
+  );
 
   it.each([
     {},
@@ -76,7 +94,9 @@ describe("the caller's ratings", () => {
     { risk: "low", blastRadius: "high" },
     { risk: "Low", blastRadius: "low" },
   ])("refuses %o", (ratings) => {
-    expect(checkCallerRatings(ratings).passed).toBe(false);
+    expect(
+      checkCallerRatings({ ...ratings, reviewed: head }, head).passed,
+    ).toBe(false);
   });
 });
 

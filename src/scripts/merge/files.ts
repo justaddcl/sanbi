@@ -13,7 +13,7 @@ const ALLOWED_PATHS = [
 
 /** Agent tools read these wherever they are, so they are never just docs. */
 const INSTRUCTION_FILE =
-  /(?:^|\/)(?:agents|claude|claude\.local|gemini|skill)\.md$/i;
+  /(?:^|\/)(?:agents|claude|gemini|skill)(?:\.[^/]+)?\.md$/i;
 const ALLOWED_HIDDEN_PREFIX = ".agents/skills/verify-sanbi/";
 
 const TEST_OR_JOURNEY =

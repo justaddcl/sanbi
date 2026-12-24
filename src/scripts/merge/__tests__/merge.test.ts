@@ -43,6 +43,7 @@ const setUp = (change: (scenario: Scenario) => void = () => undefined) => {
       {
         number: gh.scenario.number,
         dryRun: false,
+        reviewed: gh.scenario.pullRequest.headRefOid,
         risk: "low",
         blastRadius: "low",
         ...options,
