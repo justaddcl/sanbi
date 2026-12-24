@@ -19,7 +19,7 @@ SANBI_E2E=1
 
 Use Clerk test or development instance keys. Locally, `CLERK_PUBLISHABLE_KEY` defaults to `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`. The Clerk test user must exist, and its Clerk user ID must match `E2E_CLERK_USER_ID`.
 
-CircleCI also needs these Clerk variables configured as project environment variables or context values. If they are absent, the E2E job validates the database schema push, then fails before the Playwright browser run with an explicit message so missing E2E coverage is not reported as a successful test run.
+CircleCI also needs these Clerk variables configured as project environment variables or context values. If they are absent, the `e2e_test` job validates the database schema push, then fails before the Playwright browser run with an explicit message so missing E2E coverage is not reported as a successful test run. The `verify_journeys` job fails with the same kind of message.
 
 ## Runtime Flags
 
@@ -51,7 +51,9 @@ If the runner reports a failed database drop, or it was force-killed before clea
 
 ## Verify a feature in the real app
 
-`pnpm verify:sanbi start` uses the same database, seed and sign-in setup as the suite, but keeps the app open. `pnpm verify:sanbi check <feature>` then drives a feature at desktop and 390 px mobile sizes and writes a report with screenshots. The [verify-sanbi skill](../.agents/skills/verify-sanbi/SKILL.md) has the full instructions. It proves a change while you work and is not part of CI.
+`pnpm verify:sanbi start` uses the same database, seed and sign-in setup as the suite, but keeps the app open. `pnpm verify:sanbi check <feature>` then drives a feature at desktop and 390 px mobile sizes and writes a report with screenshots. The [verify-sanbi skill](../.agents/skills/verify-sanbi/SKILL.md) has the full instructions. It proves a change while you work.
+
+CircleCI also runs every mapped feature in the `verify_journeys` job, with `pnpm verify:sanbi check --all`. It is separate from the `e2e_test` job, which runs the Playwright suite in `tests/e2e`. The skill describes [what the job keeps and how to run it locally](../.agents/skills/verify-sanbi/SKILL.md#continuous-integration).
 
 ## Reuse an app for debugging
 

@@ -128,6 +128,9 @@ test("a name that is taken creates no team", async ({ page, proof }) => {
         );
         await getSubmit(page).click();
         await refused;
+        // The form shows no message, so this is the sign that it has handled
+        // the refusal and the browser has reported its errors.
+        await expect(getSubmit(page)).toBeEnabled();
       },
       400,
     );

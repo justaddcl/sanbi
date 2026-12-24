@@ -12,6 +12,13 @@ import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import postgres from "postgres";
 
+import { copyPublicEvidence } from "./artifacts";
+import {
+  checkEachFeature,
+  formatSummary,
+  listFeatureSlugs,
+  selectShard,
+} from "./checkAll";
 import {
   buildReport,
   type JourneyResult,
@@ -50,6 +57,7 @@ const USAGE = `Usage: pnpm verify:sanbi <command>
   doctor                        Check that the running app is worth driving
   look <path> [viewport]        Open a page signed in and save what it shows
   check <feature> [viewport]    Prove a mapped feature and write a report
+  check --all [viewport]        Prove every mapped feature, one after another
   share <pr> <feature...>       Update the evidence comment on a pull request
   sign-in                       Replace an expired sign-in
   stop [run id]                 Stop the app and drop its database
@@ -72,6 +80,8 @@ type VerifyDependencies = {
   ) => NodeJS.ProcessEnv & { SANBI_E2E_INSTANCE: string };
   matchesApp: (url: URL, instance: string) => Promise<boolean>;
   run: RunCommand;
+  /** Aborted when this command is told to stop. */
+  signal: AbortSignal;
   startManagedRun: (options: {
     details: object;
     whenReady: (
@@ -441,10 +451,11 @@ const look = async (args: string[], dependencies: VerifyDependencies) => {
   return 0;
 };
 
+const readFeatureSlugs = async () =>
+  listFeatureSlugs(await readdir(FEATURES_DIRECTORY));
+
 const readFeature = async (slug: string): Promise<MappedFeature> => {
-  const available = (await readdir(FEATURES_DIRECTORY))
-    .filter((file) => file.endsWith(".md") && file !== "README.md")
-    .map((file) => path.basename(file, ".md"));
+  const available = await readFeatureSlugs();
   if (!available.includes(slug)) {
     throw new Error(`Choose one mapped feature: ${available.join(", ")}.`);
   }
@@ -452,6 +463,21 @@ const readFeature = async (slug: string): Promise<MappedFeature> => {
     slug,
     await readFile(path.join(FEATURES_DIRECTORY, `${slug}.md`), "utf8"),
   );
+};
+
+/** Splits by the number of checks, which is roughly what a feature costs. */
+const readShardFeatures = async (env: NodeJS.ProcessEnv) => {
+  const weights = await Promise.all(
+    (await readFeatureSlugs()).map(async (slug) => {
+      // A broken map still has to be given to a container, which fails on it.
+      const weight = await readFeature(slug).then(
+        ({ checks }) => checks.length,
+        () => 1,
+      );
+      return [slug, weight] as const;
+    }),
+  );
+  return selectShard(Object.fromEntries(weights), env);
 };
 
 const readJourneyResults = async (directory: string) => {
@@ -492,11 +518,13 @@ const saveRecordings = async (
   return recordings;
 };
 
-const check = async (args: string[], dependencies: VerifyDependencies) => {
-  const { selected, positional } = parseViewports(args);
-  const feature = await readFeature(positional[0] ?? "");
-  const { run, url, env } = await requireLiveRun(dependencies);
-  await holdBrowserLock(run.directory);
+/** Runs one feature's journey against the live app and writes its report. */
+const checkFeature = async (
+  feature: MappedFeature,
+  selected: ViewportName[],
+  { run, url, env }: Awaited<ReturnType<typeof requireLiveRun>>,
+  dependencies: VerifyDependencies,
+) => {
   const directory = await createEvidenceDirectory(run, feature.slug);
   const results = path.join(directory, "results");
   const commit = getCommit();
@@ -559,7 +587,50 @@ const check = async (args: string[], dependencies: VerifyDependencies) => {
   console.log(
     `\n${markdown}\nReport: ${path.relative(process.cwd(), path.join(directory, "report.md"))}`,
   );
-  return report.result === "VERIFIED" ? 0 : 1;
+  const artifacts = dependencies.env.SANBI_VERIFY_ARTIFACTS_DIR;
+  if (artifacts) {
+    await copyPublicEvidence(directory, path.join(artifacts, feature.slug));
+  }
+  return report.result;
+};
+
+const check = async (args: string[], dependencies: VerifyDependencies) => {
+  const all = args.includes("--all");
+  const { selected, positional } = parseViewports(
+    args.filter((arg) => arg !== "--all"),
+  );
+  if (all && positional.length > 0) {
+    throw new Error("Give a feature or --all, not both.");
+  }
+  const feature = all ? undefined : await readFeature(positional[0] ?? "");
+  const live = await requireLiveRun(dependencies);
+  await holdBrowserLock(live.run.directory);
+  if (feature) {
+    const result = await checkFeature(feature, selected, live, dependencies);
+    return result === "VERIFIED" ? 0 : 1;
+  }
+
+  const features = await readShardFeatures(dependencies.env);
+  console.log(`Features to check: ${features.join(", ")}`);
+  const outcomes = await checkEachFeature(
+    features,
+    async (slug) => {
+      console.log(`\nChecking ${slug}...`);
+      const journey = `journeys/${slug}.journey.ts`;
+      if (!existsSync(path.join(SKILL_DIRECTORY, journey))) {
+        throw new Error(`It is mapped but has no ${journey}.`);
+      }
+      return checkFeature(
+        await readFeature(slug),
+        selected,
+        live,
+        dependencies,
+      );
+    },
+    dependencies.signal,
+  );
+  console.log(formatSummary(outcomes));
+  return outcomes.every(({ result }) => result === "VERIFIED") ? 0 : 1;
 };
 
 export const runVerifyCommand = async (

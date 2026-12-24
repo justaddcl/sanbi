@@ -1,6 +1,7 @@
 import {
   expect,
   type Page,
+  type Request,
   test as base,
   type TestInfo,
 } from "@playwright/test";
@@ -63,11 +64,29 @@ const readFeature = async (journeyFile: string) => {
   return parseFeatureMap(slug, await readFile(map, "utf8"));
 };
 
-/** Keeps a result on screen before the journey loads another page. */
+/**
+ * Keeps a result on screen before the journey loads another page, and lets the
+ * page finish loading. Leaving earlier cancels its API requests, which the app
+ * logs as errors that no user caused.
+ */
 const holdBeforeLeaving = (page: Page) => {
+  const loading = new Set<Request>();
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname.startsWith("/api/trpc/")) {
+      loading.add(request);
+    }
+  });
+  page.on("requestfinished", (request) => loading.delete(request));
+  page.on("requestfailed", (request) => loading.delete(request));
+
   const hold = async () => {
     if (page.url() !== "about:blank") {
       await page.waitForTimeout(RESULT_MS);
+      await expect
+        .poll(() => loading.size, {
+          message: "the page's API requests finish before leaving it",
+        })
+        .toBe(0);
     }
   };
   const goto = page.goto.bind(page);

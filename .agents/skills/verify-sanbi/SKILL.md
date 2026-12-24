@@ -47,6 +47,8 @@ pnpm verify:sanbi check create-song --mobile
 
 The exit code is 0 only when every mapped check passed at both sizes with no new console or network errors. Use `--desktop` or `--mobile` for speed while you work. The other size is then reported as not verified, so finish with a full run.
 
+`pnpm verify:sanbi check --all` checks every file in `features/` in turn. It keeps going after a failure, ends with one line for each feature, and exits 0 only when all of them are verified. A feature map without a journey fails.
+
 To look at any page without a journey:
 
 ```sh
@@ -93,6 +95,14 @@ The command uses the newest report for the pull request's latest commit, so comm
 The repository is public, so anyone can see what you share. Look at the screenshots first. Only the files listed in the report are uploaded. The command stops if the test account's email or ID appeared at any point in a recording, or if private text was removed from a page's snapshot.
 
 Evidence is ignored by git. Share the evidence folder only. `next.log` and `private/` can contain session details, and `private/`, which holds the sign-in, is deleted when the app stops.
+
+## Continuous integration
+
+The `verify_journeys` job in CircleCI runs `.circleci/verify-journeys.sh` on every branch, in three containers that share out the features. The script starts the app, runs `check --all` and stops the app. It also runs locally once `.env.e2e` exists, and replaces `.e2e-runs/public` with what CircleCI would publish. Stop your own app first, because a worktree runs one at a time.
+
+CircleCI sets `CI`, which turns off recordings. Every check still runs, in slow motion as it does for you. To reproduce a failure that only happens there, run with `CI=true`.
+
+The job's logs and artifacts are public. It keeps each feature's `report.md`, and the screenshots and snapshots of checks that were not verified, unless they may show the test account. It never keeps `next.log` or `private/`.
 
 ## Cleanup
 
