@@ -70,7 +70,7 @@ alwaysApply: true
     - When reviewing agent-written code, look for stale mocks, duplicated fixture setup, hidden assumptions about organization membership or active context, unclear names, and helpers/components defined in a file only because it was convenient.
     - For PR review comments, verify each finding against the current code before changing anything. Fix actionable issues, skip obsolete or non-actionable comments with a short rationale, and validate with the smallest relevant test set plus typecheck/lint when practical.
     - After pushing commits that address review feedback, re-check open PR threads. If the pushed changes directly address a thread, leave a concise reply explaining what changed with a link to the commit, then resolve that thread.
-    - It is appropriate to answer GitHub review threads with reasoning, tradeoffs, or intent when the answer will help human reviewers or review bots such as Greptile and CodeRabbit evaluate the code. Do not resolve threads that were not directly addressed by the pushed changes, and do not merge unless explicitly asked.
+    - It is appropriate to answer GitHub review threads with reasoning, tradeoffs, or intent when the answer will help human reviewers or review bots such as Greptile and CodeRabbit evaluate the code. Do not resolve threads that were not directly addressed by the pushed changes, and do not merge unless explicitly asked, except as Merging allows.
 
     ### Proving Changes
     - If a change affects what users can see or do, prove it in the real app with the [`verify-sanbi` skill](../../.agents/skills/verify-sanbi/SKILL.md) before calling it ready. Do this without waiting to be asked.
@@ -100,7 +100,17 @@ alwaysApply: true
     - The higher of the two decides the review. Low means skim the summary and evidence. Medium means read the files the PR points to. High means a full review by a person. When unsure, pick the higher level.
     - For Medium or High, add a `Risk details` section further down. Say what reaches production, what could break, and which files to read first.
     - Reviewers, including agents, work out their own levels from the diff before reading the author's. Report any rating that is too low as a finding.
-    - Update the block when later commits change it. A rating never gives permission to merge.
+    - Update the block when later commits change it. A rating alone never gives permission to merge; see Merging.
+    - Fetch the current PR description before every edit, and leave Greptile's section exactly as it is. Replacing it from an old copy has erased the score twice.
+
+    ### Merging
+
+    - A person merges, or asks for the merge. The one exception is `pnpm merge:sanbi <pr>`, which is the only way an agent may merge without being asked. It takes only changes to docs, tests and `verify-sanbi` maps and journeys.
+    - Only the managing agent runs it, never the author of the PR.
+    - Run it from an up to date checkout of `main`. It refuses unless that checkout is at the newest `main`, with no local changes to `src/scripts/`, `package.json` or the lockfile. This stops mistakes, such as running a PR's own copy of the command, not an agent that sets out to get around it.
+    - Read the diff first, then pass the full ID of the commit you read and your own ratings, `--reviewed <commit> --risk low --blast-radius low`. After a new commit, read the diff again. When a test or journey changed, add `--breaks-confirmed "<what was broken and that it reported FAILED>"`. It is posted publicly, so write one line of at most 300 characters in your own words, never pasted output. Try `--dry-run` first.
+    - If it refuses, fix the cause the normal way or leave the PR to a person. Never merge another way, and never edit a description, rating or review state to get a pass.
+    - After a merge, run `pnpm merge:sanbi --check-main`. While it says `waiting`, check again later. If it says `broken`, tell the maintainer. Do not add `-s` to pnpm, which turns every failing exit code into 1.
 
     ### Methodology
     1. **System 2 Thinking**: Approach the problem with analytical rigor. Break down the requirements into smaller, manageable parts and thoroughly consider each step before implementation.
