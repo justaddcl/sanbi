@@ -47,6 +47,7 @@ Keep implementation details out of the map.
 - [Song actions in a set](set-song-actions.md) covers viewing, editing, replacing, reordering, moving and removing a song, cancelling, and what is stored.
 - [Create a song](create-song.md) covers the form, required fields, saving, search, and cancelling.
 - [Song resources](song-resources.md) covers viewing, linking, editing and unlinking, the empty state, and suggested names.
+- [Create a set](create-set.md) covers the form, required fields, cancelling, saving, refusals, and what is stored.
 - [Duplicate a set](duplicate-set.md) covers the form, cancelling, and what the copy and the source hold.
 - [Create a team](create-team.md) covers the form, a taken name, and what the new owner can do.
 - [Permissions](permissions.md) covers what a member is refused, and what an admin or owner can do, with sets, songs and sections.

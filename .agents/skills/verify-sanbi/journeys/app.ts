@@ -49,3 +49,25 @@ export const pickSong = async (dialog: Locator, songName: string) => {
     dialog.getByRole("heading", { name: "Add song to set" }),
   ).toBeVisible();
 };
+
+/** A set form's date field, which reads the chosen date once there is one. */
+export const getDateButton = (form: Locator) =>
+  form.getByRole("button", { name: /^(Pick a date|\w+ \d+\w\w, \d{4})$/ });
+
+/**
+ * Picks the 15th of next month from the calendar, which is always in the future
+ * and never at a month's end. Returns it as it is stored.
+ */
+export const pickDateNextMonth = async (page: Page, form: Locator) => {
+  await getDateButton(form).click();
+  const calendar = page.getByRole("grid");
+  const thisMonth = await calendar.getAttribute("aria-label");
+  await page.getByRole("button", { name: "Go to the Next Month" }).click();
+  await expect(calendar).not.toHaveAttribute("aria-label", thisMonth!);
+  const [month, year] = (await calendar.getAttribute("aria-label"))!.split(" ");
+  await page
+    .getByRole("button", { name: new RegExp(`${month} 15th, ${year}`) })
+    .click();
+  await expect(getDateButton(form)).toHaveText(`${month} 15th, ${year}`);
+  return new Date(`${month} 15, ${year}`).toLocaleDateString("en-CA");
+};
