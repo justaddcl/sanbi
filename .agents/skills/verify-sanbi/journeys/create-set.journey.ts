@@ -3,7 +3,7 @@ import { e2eData, e2eIds, e2eOtherOrganization } from "@testUtils/e2e/fixtures";
 import { asc, eq } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 
-import { formatDate } from "@lib/date";
+import { formatDate, formatFriendlyDate } from "@lib/date";
 import { db } from "@server/db";
 import { eventTypes, sets, setSections } from "@server/db/schema";
 
@@ -306,6 +306,7 @@ test("a refused save keeps the form for another try", async ({
   await proof.check("create-set-rejected", async () => {
     const dialog = await openNewSetForm(page, proof.viewport === "mobile");
     const date = await pickDateNextMonth(page, dialog);
+    const dateLabel = await getDateButton(dialog).innerText();
     await pickEventType(page, dialog, removed!.name);
     await getNotes(dialog).fill(notes);
     // Removed by someone else after the form listed it.
@@ -323,7 +324,8 @@ test("a refused save keeps the form for another try", async ({
     );
     await expect(dialog).toBeVisible();
     await expect(getNotes(dialog)).toHaveValue(notes);
-    await expect(getDateButton(dialog)).not.toHaveText("Pick a date");
+    await expect(getDateButton(dialog)).toHaveText(dateLabel);
+    await expect(getEventType(dialog, removed!.name)).toBeVisible();
     await expect(getSubmit(dialog)).toBeEnabled();
     expect(await readNewSets()).toEqual([]);
     await proof.capture("refused");
@@ -430,6 +432,15 @@ test("a set can be created from a song", async ({ page, proof }) => {
     await expect(
       dialog.getByRole("heading", { name: "Which section?" }),
     ).toBeVisible({ timeout: 30_000 });
+    // The step shows the set just made, which has no sections yet.
+    for (const text of [
+      formatFriendlyDate(date),
+      eventTypeName,
+      "0 sections",
+      "Add a section",
+    ]) {
+      await expect(dialog.getByText(text, { exact: true })).toBeVisible();
+    }
     await proof.capture("section step");
     const created = await readNewSets();
     expect(created).toEqual([expectedRow(date, notes)]);

@@ -16,7 +16,7 @@ A user can plan a new set from the `New` button, with a date, an event type and 
 - `create-set-close-saving` still creates and opens the set when the dialog is closed while saving.
 - `create-set-rejected` says why the server refused, keeps what was entered, and saves once it is corrected.
 - `create-set-refused` refuses another organization's ID or event type, and an event type that does not exist.
-- `create-set-from-song` creates a set from a song's `Add to a set` dialog and moves on to its sections.
+- `create-set-from-song` creates a set from a song's `Add to a set` dialog and moves on to its sections, which show the new set's date and event type and no sections.
 - `create-set-member` lets a member create a set.
 
 ## How to get to it (user POV)
@@ -42,9 +42,9 @@ Run `pnpm verify:sanbi check create-set`. It performs these steps.
 - **Confirm it was stored.** `page.reload()` shows the same, and the database has one new set. `Home` lists it in a link named `Open E2E Sunday Gathering set`.
 - **Cancel.** Fill the form and press Escape. Fill it again, then choose `Close` on desktop or tap above the drawer on mobile. No set is stored.
 - **Send it twice.** With the request held, double-click `Create set`, click it again and press Enter. One request is sent.
-- **Be refused.** Choose `Create set` after the chosen event type is gone. `Could not create set: Could not find event type` appears and the form keeps its values.
+- **Be refused.** Choose `Create set` after the chosen event type is gone. `Could not create set: Could not find event type` appears and the form keeps the date, event type and notes.
 - **Send requests.** `createApi(page)` sends `set.create` with other IDs. Each is refused, then the same request with the user's own IDs succeeds.
-- **Create from a song.** On the song's page choose `Add to a set`, then `Create set`. `Go back` creates nothing. Submitting the form leads to `Which section?`.
+- **Create from a song.** On the song's page choose `Add to a set`, then `Create set`. `Go back` creates nothing. Submitting the form leads to `Which section?`, which shows the new set's date and event type, `0 sections` and `Add a section`.
 - **Proof.** Each step saves a screenshot and an ARIA snapshot at both sizes.
 
 ## Gotchas
